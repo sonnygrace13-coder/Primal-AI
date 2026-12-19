@@ -108,6 +108,19 @@
       background: var(--card); color: var(--text); font-size: 0.9rem; cursor: pointer;
     }
     .font-opt.active { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-ring); }
+    /* Owner welcome guide */
+    .owner-guide { list-style: none; margin: 6px 0 18px; padding: 0; display: flex; flex-direction: column; gap: 13px; text-align: left; }
+    .owner-guide li { display: flex; gap: 12px; align-items: flex-start; }
+    .owner-guide li > i { color: var(--primary); width: 22px; text-align: center; margin-top: 3px; font-size: 1rem; flex-shrink: 0; }
+    .owner-guide li div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .owner-guide li b { font-size: 0.95rem; }
+    .owner-guide li span { font-size: 0.85rem; color: var(--muted); }
+    .owner-guide-done {
+      width: 100%; padding: 12px; border-radius: 12px; border: none; cursor: pointer;
+      background: var(--primary); color: #fff; font-weight: 700; font-size: 0.95rem;
+    }
+    .owner-guide-done:hover { background: var(--primary-hover); }
+    .owner-badge { cursor: pointer; }
 
     /* ===== Settings panel ===== */
     .set-section { margin-bottom: 18px; }
@@ -721,6 +734,7 @@
           <span class="status"><span class="dot"></span>Online<span class="owner-badge hidden" id="ownerBadge"><i class="fa-solid fa-crown"></i> Owner</span></span>
         </div>
         <button class="usage-pill hidden" id="usagePill" type="button"></button>
+        <button class="icon-btn hidden" id="ownerGuideBtn" type="button" aria-label="What I can do" title="What I can do"><i class="fa-solid fa-crown"></i></button>
         <button class="icon-btn" id="settingsBtn" type="button" aria-label="Settings" title="Settings"><i class="fa-solid fa-gear"></i></button>
         <button class="icon-btn" id="topNewChat" type="button" aria-label="New chat" title="New chat">
           <i class="fa-regular fa-pen-to-square"></i>
@@ -870,6 +884,28 @@
       <div id="ownerNote" class="owner-note hidden">👑 You're the owner, so you have everything with no limits.</div>
       <div class="plans-grid" id="plansGrid"></div>
       <div class="plans-foot" id="plansFoot"></div>
+    </div>
+  </div>
+
+  <!-- Owner welcome / guide -->
+  <div class="modal-backdrop hidden" id="ownerModal" role="dialog" aria-modal="true" aria-labelledby="ownerModalTitle">
+    <div class="modal wide">
+      <button class="icon-btn modal-close" type="button" data-close aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+      <div class="modal-head">
+        <h3 id="ownerModalTitle"><i class="fa-solid fa-crown"></i> Owner mode unlocked</h3>
+        <p>Here's everything you can do, KING.</p>
+      </div>
+      <ul class="owner-guide">
+        <li><i class="fa-solid fa-infinity"></i><div><b>Unlimited everything</b><span>No prompt limits, and every mode unlocked — Speedy, Maple 5.2, and Maple 5.2 Ultra.</span></div></li>
+        <li><i class="fa-solid fa-wand-magic-sparkles"></i><div><b>It does what you say</b><span>Ask Primal AI about any topic, and give it any style or personality you want. It's yours.</span></div></li>
+        <li><i class="fa-solid fa-palette"></i><div><b>Change the look by asking</b><span>"Change the background to dark", "make it purple", "use a rounded font", "bigger text". Only you can.</span></div></li>
+        <li><i class="fa-solid fa-microphone"></i><div><b>Hands-free voice</b><span>Tap the mic and just talk — it listens and replies on its own. Type /voice to change the voice.</span></div></li>
+        <li><i class="fa-solid fa-paperclip"></i><div><b>Photos &amp; files</b><span>Attach, drag-and-drop, or paste images and code files for Primal AI to read.</span></div></li>
+        <li id="ownerGuideSearch" class="hidden"><i class="fa-solid fa-globe"></i><div><b>Web search</b><span>Primal AI can look things up online for up-to-date answers.</span></div></li>
+        <li><i class="fa-solid fa-crown"></i><div><b>You're the KING</b><span>Primal AI greets and addresses only you as KING.</span></div></li>
+        <li><i class="fa-solid fa-gear"></i><div><b>Settings</b><span>The gear icon has themes, dark mode, accent colors, fonts, and text size.</span></div></li>
+      </ul>
+      <button class="owner-guide-done" type="button" data-close>Let's go</button>
     </div>
   </div>
 

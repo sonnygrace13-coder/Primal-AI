@@ -11,6 +11,7 @@
     storageKey: "primalai_chats_v1",
     currentKey: "primalai_current_v1",
     ownerKey: "primalai_owner_v1",
+    ownerGuideKey: "primalai_owner_guide_v1",
     draftKey: "primalai_draft_v1",
     modelKey: "primalai_model_v1",
     settingsKey: "primalai_settings_v1",
@@ -35,6 +36,9 @@
     input: $("#input"),
     sendBtn: $("#sendBtn"),
     ownerBadge: $("#ownerBadge"),
+    ownerModal: $("#ownerModal"),
+    ownerGuideBtn: $("#ownerGuideBtn"),
+    ownerGuideSearch: $("#ownerGuideSearch"),
     toast: $("#toast"),
     usagePill: $("#usagePill"),
     accountBox: $("#accountBox"),
@@ -676,6 +680,7 @@
       else localStorage.removeItem(CONFIG.ownerKey);
     } catch (_) { /* storage not available */ }
     els.ownerBadge.classList.toggle("hidden", !ownerCode);
+    if (els.ownerGuideBtn) els.ownerGuideBtn.classList.toggle("hidden", !ownerCode);
     if (els.welcomeGreeting) {
       els.welcomeGreeting.innerHTML = ownerCode
         ? 'Hi, <span>KING</span> \uD83D\uDC51'
@@ -692,6 +697,7 @@
     updateSendState();
 
     if (!code) {
+      if (ownerCode) { openOwnerGuide(); return; }
       toast("Type /owner and then your owner code.");
       return;
     }
@@ -713,6 +719,9 @@
       if (res.ok && data && data.owner) {
         setOwner(code);
         toast("👑 Owner mode is on.", "good");
+        let firstTime = true;
+        try { firstTime = !localStorage.getItem(CONFIG.ownerGuideKey); if (firstTime) localStorage.setItem(CONFIG.ownerGuideKey, "1"); } catch (_) {}
+        if (firstTime) openOwnerGuide();
       } else {
         toast((data && data.error) || "That owner code didn't work.", "bad");
       }
@@ -1601,6 +1610,19 @@
     els.signinModal.classList.add("hidden");
     els.plansModal.classList.add("hidden");
     els.settingsModal.classList.add("hidden");
+    if (els.ownerModal) els.ownerModal.classList.add("hidden");
+  }
+
+  // The "everything you can do" screen for the owner.
+  function openOwnerGuide() {
+    if (!els.ownerModal) return;
+    if (els.ownerGuideSearch) {
+      const hasSearch = Boolean(account.config && account.config.webSearch);
+      els.ownerGuideSearch.classList.toggle("hidden", !hasSearch);
+    }
+    closeModals();
+    closeSidebar();
+    els.ownerModal.classList.remove("hidden");
   }
 
   // Coming back from Stripe or a sign-in page
@@ -1924,6 +1946,8 @@
   });
 
   els.settingsBtn.addEventListener("click", openSettings);
+  if (els.ownerBadge) els.ownerBadge.addEventListener("click", () => { if (ownerCode) openOwnerGuide(); });
+  if (els.ownerGuideBtn) els.ownerGuideBtn.addEventListener("click", () => { if (ownerCode) openOwnerGuide(); });
   els.settingsModal.addEventListener("click", (event) => {
     const t = event.target.closest("[data-theme]");
     if (t) { settings.theme = t.getAttribute("data-theme"); applySettings(); saveSettings(); renderSettings(); return; }

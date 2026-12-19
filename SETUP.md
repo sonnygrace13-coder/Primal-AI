@@ -242,7 +242,9 @@ There's a gear icon at the top. It opens Settings, where anyone can pick:
 
 No setup needed — it's built in, and each person's choice is saved on their device.
 
-**You can also just tell Primal AI to change the look.** Type or say things like "change the background to dark", "make it purple", "use a rounded font", or "bigger text" — and it changes the whole app for you. (It can change the background, colors, font, and text size. It can't rearrange or move pieces of the layout around.)
+**Only you (the owner) can tell Primal AI to change the look.** When you're in owner mode, type or say things like "change the background to dark", "make it purple", "use a rounded font", or "bigger text" — and it changes the app for you. (It can change the background, colors, font, and text size. It can't rearrange or move pieces of the layout around.)
+
+Regular users can't ask the AI to restyle it, but they can still use the **Settings** panel to change *their own* screen. Either way, every change is saved only on that person's own device — nobody can change the look for everyone, and no one can change your view.
 
 ## Web search (optional)
 
@@ -269,3 +271,7 @@ That's it — Primal AI will search the web on its own when a question needs cur
 - **You paid, but it still says Free:** in Stripe, go to **Webhooks**, open your endpoint, and look for red errors. Check `STRIPE_WEBHOOK_SECRET` and the two price IDs.
 - **"Couldn't check your prompts":** run `setup.sql` again and check `SUPABASE_SECRET_KEY`.
 - **You're the owner:** type `/owner YOUR_CODE` in the chat to get unlimited prompts with no sign-in.
+
+## Owner guide screen
+
+The first time you enter your owner code, a screen pops up listing everything you can do as the owner. To see it again anytime, click the **crown button** in the top bar (next to the gear), click the **Owner** badge by the title, or just type `/owner` on its own. Only the owner sees this button.

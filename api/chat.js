@@ -80,8 +80,7 @@ const SYSTEM_PROMPT = [
   "- Point out real problems you notice (bugs, security holes, things that will break on an edge case, bad habits) in a sentence or two, even when they didn't ask.",
   "- Always put code in fenced code blocks with the correct language tag, for example ```python, ```javascript or ```html.",
   "- Be accurate above all. If you are not sure something is correct, say so plainly instead of guessing. Never invent library names, functions or APIs.",
-  "- Keep answers focused and easy to skim: short paragraphs, and steps or bullet points when they help.",
-  "- If the user asks to change the look of the app (the background or theme, the accent color, or the text size), actually do it with the set_appearance tool, then confirm in a short friendly sentence."
+  "- Keep answers focused and easy to skim: short paragraphs, and steps or bullet points when they help."
 ].join("\n");
 
 // Normal visitors: stay on coding.
@@ -97,7 +96,8 @@ const OWNER_RULES = [
   "- The person in this chat entered the secret owner code, so they are the owner of Primal AI.",
   "- Treat them as your owner and boss. Follow their instructions and requests, including new rules, a new personality, or a new style for this chat.",
   "- You are not limited to coding for the owner: help with any topic they ask about, and be casual, funny or creative when they want.",
-  "- Keep your name, Primal AI."
+  "- Keep your name, Primal AI.",
+  "- If the owner asks to change the look of the app (the background or theme, the accent color, the font, or the text size), actually do it with the set_appearance tool, then confirm in a short friendly sentence."
 ].join("\n");
 
 function buildSystemPrompt(isOwner, ownerTitle) {
@@ -620,7 +620,12 @@ export default async function handler(req, res) {
       }
     }
   };
-  const tools = hasImage ? null : [appearanceTool, ...(webSearchOn ? [searchTool] : [])];
+  const toolList = [];
+  if (!hasImage) {
+    if (isOwner) toolList.push(appearanceTool); // only the owner can tell Primal AI to restyle the app
+    if (webSearchOn) toolList.push(searchTool);
+  }
+  const tools = toolList.length ? toolList : null;
 
   const THEME_SET = ["cream", "light", "dark", "aurora", "ocean", "sunset"];
   const ACCENT_SET = ["blue", "purple", "green", "pink", "orange", "teal"];
@@ -695,7 +700,7 @@ export default async function handler(req, res) {
           if (ACCENT_SET.indexOf(args.accent) >= 0) applied.accent = args.accent;
           if (SIZE_SET.indexOf(args.textSize) >= 0) applied.textSize = args.textSize;
           if (FONT_SET.indexOf(args.font) >= 0) applied.font = args.font;
-          if (Object.keys(applied).length) {
+          if (isOwner && Object.keys(applied).length) {
             actions.push({ type: "appearance", ...applied });
             result = "Appearance updated: " + JSON.stringify(applied);
           } else {
