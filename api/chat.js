@@ -52,7 +52,7 @@ function models() {
       name: env("MODEL_ULTRA_NAME") || "Maple 5.2 Ultra",
       tagline: "The most powerful mode",
       minPlan: "ultra",
-      groq: env("MODEL_ULTRA") || "moonshotai/kimi-k2-instruct-0905"
+      groq: env("MODEL_ULTRA") || "openai/gpt-oss-120b"
     }
   ];
 }
@@ -80,7 +80,8 @@ const SYSTEM_PROMPT = [
   "- Point out real problems you notice (bugs, security holes, things that will break on an edge case, bad habits) in a sentence or two, even when they didn't ask.",
   "- Always put code in fenced code blocks with the correct language tag, for example ```python, ```javascript or ```html.",
   "- Be accurate above all. If you are not sure something is correct, say so plainly instead of guessing. Never invent library names, functions or APIs.",
-  "- Keep answers focused and easy to skim: short paragraphs, and steps or bullet points when they help."
+  "- Keep answers focused and easy to skim: short paragraphs, and steps or bullet points when they help.",
+  "- If the user asks to change the look of the app (the background or theme, the accent color, or the text size), actually do it with the set_appearance tool, then confirm in a short friendly sentence."
 ].join("\n");
 
 // Normal visitors: stay on coding.
@@ -586,23 +587,42 @@ export default async function handler(req, res) {
   }
 
   const webSearchOn = Boolean(s.tavilyKey) && !hasImage; // images use the vision model, no tools there
-  const tools = webSearchOn
-    ? [
-        {
-          type: "function",
-          function: {
-            name: "web_search",
-            description:
-              "Search the web for current, recent, real-time or factual information (news, prices, software versions, events, people, anything that may be newer than your training). Use it whenever the answer might be out of date or outside what you know.",
-            parameters: {
-              type: "object",
-              properties: { query: { type: "string", description: "What to search the web for" } },
-              required: ["query"]
-            }
-          }
-        }
-      ]
-    : null;
+  const searchTool = {
+    type: "function",
+    function: {
+      name: "web_search",
+      description:
+        "Search the web for current, recent, real-time or factual information (news, prices, software versions, events, people, anything that may be newer than your training). Use it whenever the answer might be out of date or outside what you know.",
+      parameters: {
+        type: "object",
+        properties: { query: { type: "string", description: "What to search the web for" } },
+        required: ["query"]
+      }
+    }
+  };
+  const appearanceTool = {
+    type: "function",
+    function: {
+      name: "set_appearance",
+      description:
+        "Change how the app looks when the user asks (for example 'change the background to dark', 'make it purple', 'bigger text'). Only include the fields the user wants changed.",
+      parameters: {
+        type: "object",
+        properties: {
+          theme: { type: "string", enum: ["cream", "light", "dark", "aurora", "ocean", "sunset"], description: "Background / theme" },
+          accent: { type: "string", enum: ["blue", "purple", "green", "pink", "orange", "teal"], description: "Accent color" },
+          textSize: { type: "string", enum: ["sm", "md", "lg"], description: "Text size (sm=small, md=normal, lg=large)" }
+        },
+        required: []
+      }
+    }
+  };
+  const tools = hasImage ? null : [appearanceTool, ...(webSearchOn ? [searchTool] : [])];
+
+  const THEME_SET = ["cream", "light", "dark", "aurora", "ocean", "sunset"];
+  const ACCENT_SET = ["blue", "purple", "green", "pink", "orange", "teal"];
+  const SIZE_SET = ["sm", "md", "lg"];
+  const actions = [];
 
   const convo = [{ role: "system", content: buildSystemPrompt(isOwner, s.ownerTitle) }, ...history];
   let reply = "";
@@ -653,15 +673,29 @@ export default async function handler(req, res) {
     if (allowTools && toolCalls.length) {
       convo.push({ role: "assistant", content: msg.content || "", tool_calls: toolCalls });
       for (const tc of toolCalls) {
-        let q = "";
-        try { q = (JSON.parse((tc.function && tc.function.arguments) || "{}") || {}).query || ""; } catch { q = ""; }
-        const result =
-          tc.function && tc.function.name === "web_search" && q
-            ? await tavilySearch(s.tavilyKey, q, 15000)
-            : "No search was performed.";
+        const name = tc.function && tc.function.name;
+        let args = {};
+        try { args = JSON.parse((tc.function && tc.function.arguments) || "{}") || {}; } catch { args = {}; }
+        let result = "Done.";
+        if (name === "web_search") {
+          result = args.query ? await tavilySearch(s.tavilyKey, args.query, 15000) : "No search was performed.";
+        } else if (name === "set_appearance") {
+          const applied = {};
+          if (THEME_SET.indexOf(args.theme) >= 0) applied.theme = args.theme;
+          if (ACCENT_SET.indexOf(args.accent) >= 0) applied.accent = args.accent;
+          if (SIZE_SET.indexOf(args.textSize) >= 0) applied.textSize = args.textSize;
+          if (Object.keys(applied).length) {
+            actions.push({ type: "appearance", ...applied });
+            result = "Appearance updated: " + JSON.stringify(applied);
+          } else {
+            result = "No valid appearance change was requested.";
+          }
+        } else {
+          result = "Unknown tool.";
+        }
         convo.push({ role: "tool", tool_call_id: tc.id, content: result });
       }
-      continue; // ask the model again now that it has search results
+      continue; // ask the model again now that the tools have run
     }
 
     reply = stripThinking(msg && typeof msg.content === "string" ? msg.content : "");
@@ -672,5 +706,5 @@ export default async function handler(req, res) {
     return fail(502, { error: "Primal AI returned an empty answer. Please try again." });
   }
 
-  return sendJson(res, 200, { reply, model: model.id, owner: isOwner, usage: usage ? usagePayload(usage) : null });
+  return sendJson(res, 200, { reply, model: model.id, owner: isOwner, actions, usage: usage ? usagePayload(usage) : null });
 }

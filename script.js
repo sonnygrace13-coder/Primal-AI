@@ -796,6 +796,19 @@
     if (settings.textSize === "lg") b.classList.add("text-lg");
   }
 
+  // Appearance changes the AI makes when you ask it to (e.g. "change the background to dark").
+  function applyActions(actions) {
+    actions.forEach((a) => {
+      if (!a || a.type !== "appearance") return;
+      if (a.theme) settings.theme = a.theme;
+      if (a.accent) settings.accent = a.accent;
+      if (a.textSize) settings.textSize = a.textSize;
+      applySettings();
+      saveSettings();
+      if (!els.settingsModal.classList.contains("hidden")) renderSettings();
+    });
+  }
+
   function renderSettings() {
     els.themeGrid.innerHTML = THEMES.map(
       (t) =>
@@ -1606,6 +1619,7 @@
         account.usage = data.usage;
         renderAccount();
       }
+      if (data && Array.isArray(data.actions) && data.actions.length) applyActions(data.actions);
 
       if (!res.ok || !data || typeof data.reply !== "string" || !data.reply.trim()) {
         const error = new Error((data && data.error) || "");
