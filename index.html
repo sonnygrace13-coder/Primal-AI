@@ -6,7 +6,7 @@
   <title>Primal AI · Coding help by Primal VR</title>
   <meta name="description" content="Primal AI by Primal VR helps students with coding and debugging." />
   <meta name="theme-color" content="#4169E1" />
-  <link rel="icon" href="https://res.cloudinary.com/dqqyvozdw/image/upload/v1794829406/lxzzqilpwcoxhypl940a.jpg" />
+  <link rel="icon" href="/primal-ai.png" />
 
   <!-- Inter font + Font Awesome icons -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -152,6 +152,101 @@
     .toast.show { opacity: 1; transform: translate(-50%, 0); }
     .toast.good { background: #15803d; }
     .toast.bad { background: var(--danger); }
+
+
+    /* ===== Accounts & plans ===== */
+    .usage-pill {
+      display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px;
+      border-radius: 999px; border: 1px solid var(--border); background: var(--card);
+      font-size: 0.8rem; font-weight: 600; color: var(--primary-dark); white-space: nowrap;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .usage-pill:hover { border-color: var(--primary); background: var(--primary-soft); }
+    .usage-pill.low { color: var(--danger); border-color: #f3cdc9; }
+
+    .account { border-top: 1px solid var(--border); padding: 12px 6px 4px; display: flex; flex-direction: column; gap: 10px; }
+    .account-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .account-initial {
+      width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center;
+      background: var(--primary-soft); color: var(--primary-dark); font-weight: 700; font-size: 0.85rem;
+    }
+    .account-email { flex: 1; min-width: 0; font-size: 0.85rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .account-email small { display: block; font-weight: 500; color: var(--muted); font-size: 0.75rem; }
+    .plan-tag { display: inline-block; padding: 0 7px; border-radius: 999px; background: var(--primary-soft); color: var(--primary-dark); font-size: 0.7rem; font-weight: 700; }
+    .plan-tag.pro { background: #fff3d1; color: #a16207; }
+    .usage-bar { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; }
+    .usage-bar span { display: block; height: 100%; border-radius: 999px; background: var(--primary); transition: width 0.3s; }
+    .usage-bar.low span { background: var(--danger); }
+    .usage-text { font-size: 0.75rem; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+    .btn-primary, .btn-soft {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 9px 14px; border-radius: 10px; font-weight: 600; font-size: 0.88rem;
+      transition: background 0.15s, opacity 0.15s;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-soft { background: var(--primary-soft); color: var(--primary-dark); }
+    .btn-soft:hover:not(:disabled) { background: #d9e2fb; }
+    .btn-primary:disabled, .btn-soft:disabled { opacity: 0.55; cursor: not-allowed; }
+    .account .btn-primary, .account .btn-soft { width: 100%; }
+    .account-hint { font-size: 0.75rem; color: var(--muted); text-align: center; }
+
+    .welcome-signin { margin-top: 18px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .welcome-signin span { font-size: 0.85rem; color: var(--muted); }
+
+    /* Pop-up windows */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 16px;
+      background: rgba(20, 24, 38, 0.45); animation: fadeIn 0.15s ease;
+    }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    .modal {
+      position: relative; width: 100%; max-width: 400px; max-height: calc(100dvh - 32px); overflow-y: auto;
+      background: var(--card); border-radius: 20px; padding: 28px 24px 22px;
+      box-shadow: 0 24px 60px rgba(20, 24, 38, 0.25);
+    }
+    .modal.wide { max-width: 880px; }
+    .modal-close { position: absolute; top: 10px; right: 10px; }
+    .modal-head { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 20px; }
+    .modal-head h3 { font-size: 1.35rem; font-weight: 800; letter-spacing: -0.01em; }
+    .modal-head p { color: var(--muted); font-size: 0.92rem; }
+    .avatar-lg { width: 64px; height: 64px; font-size: 1.6rem; }
+    .auth-buttons { display: flex; flex-direction: column; gap: 10px; }
+    .auth-btn {
+      display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%;
+      padding: 12px 16px; border-radius: 12px; border: 1px solid var(--border); background: #fff;
+      font-weight: 600; transition: border-color 0.15s, background 0.15s;
+    }
+    .auth-btn:hover { border-color: var(--primary); background: var(--primary-soft); }
+    .auth-btn i { font-size: 1.1rem; width: 20px; }
+    .auth-btn.apple { background: #000; color: #fff; border-color: #000; }
+    .auth-btn.apple:hover { background: #222; }
+    .modal-note { margin-top: 16px; text-align: center; font-size: 0.75rem; color: var(--muted); }
+
+    .plans-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .plan-card {
+      position: relative; display: flex; flex-direction: column; gap: 12px;
+      border: 1px solid var(--border); border-radius: 16px; padding: 20px; background: #fff;
+    }
+    .plan-card.featured { border: 2px solid var(--primary); box-shadow: 0 10px 28px rgba(65, 105, 225, 0.16); }
+    .plan-card.current { background: var(--primary-softer, #f4f7fe); }
+    .plan-badge {
+      position: absolute; top: -11px; left: 50%; transform: translateX(-50%);
+      padding: 2px 10px; border-radius: 999px; background: var(--primary); color: #fff; font-size: 0.72rem; font-weight: 700; white-space: nowrap;
+    }
+    .plan-name { font-weight: 700; font-size: 1.05rem; }
+    .plan-price { font-size: 2rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1; }
+    .plan-price small { font-size: 0.9rem; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+    .plan-card ul { list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; flex: 1; }
+    .plan-card li { display: flex; gap: 8px; align-items: flex-start; }
+    .plan-card li i { color: var(--primary); margin-top: 4px; font-size: 0.8rem; }
+    .plan-card .btn-primary, .plan-card .btn-soft { width: 100%; }
+    .plans-foot { margin-top: 16px; text-align: center; font-size: 0.85rem; color: var(--muted); }
+    .plans-foot button { color: var(--primary); font-weight: 600; text-decoration: underline; }
+    .owner-note {
+      margin-bottom: 16px; padding: 10px 14px; border-radius: 12px; text-align: center;
+      background: #fff3d1; color: #a16207; font-weight: 600; font-size: 0.9rem;
+    }
 
     /* ===== Avatars (with letter fallback) ===== */
     .avatar {
@@ -348,6 +443,9 @@
       .welcome { padding-top: 32px; }
       .welcome h2 { font-size: 1.6rem; }
       .suggestions { grid-template-columns: 1fr; gap: 10px; margin-top: 24px; }
+      .plans-grid { grid-template-columns: 1fr; }
+      .modal { padding: 24px 16px 18px; }
+      .usage-pill { height: 32px; padding: 0 10px; font-size: 0.75rem; }
       .messages { padding: 18px 12px 8px; gap: 18px; }
       .msg { gap: 8px; }
       .avatar-msg { width: 30px; height: 30px; }
@@ -373,6 +471,7 @@
       <button class="new-chat" id="newChatBtn" type="button"><i class="fa-solid fa-plus"></i> New chat</button>
       <div class="side-label">Recent chats</div>
       <ul class="chat-list" id="chatList"></ul>
+      <div class="account hidden" id="accountBox"></div>
       <div class="sidebar-foot">Made by <strong>Primal VR</strong></div>
     </aside>
     <div class="overlay" id="overlay"></div>
@@ -386,6 +485,7 @@
           <h1>Primal AI</h1>
           <span class="status"><span class="dot"></span>Online<span class="owner-badge hidden" id="ownerBadge"><i class="fa-solid fa-crown"></i> Owner</span></span>
         </div>
+        <button class="usage-pill hidden" id="usagePill" type="button"></button>
         <button class="icon-btn" id="topNewChat" type="button" aria-label="New chat" title="New chat">
           <i class="fa-regular fa-pen-to-square"></i>
         </button>
@@ -397,6 +497,10 @@
           <div class="avatar avatar-xl" data-avatar="avatar-xl"></div>
           <h2>Hi, I'm <span>Primal AI</span> 👋</h2>
           <p>Your coding buddy from Primal VR. Paste your code or error message and I'll help you find the bug, fix it, and understand why.</p>
+          <div class="welcome-signin hidden" id="welcomeSignin">
+            <button class="btn-primary" type="button" data-open="signin"><i class="fa-solid fa-right-to-bracket"></i> Sign in to start chatting</button>
+            <span id="welcomeSigninText">Free prompts every month</span>
+          </div>
           <div class="suggestions">
             <button class="suggestion" type="button" data-prompt="I'm getting this error in Python: &quot;IndexError: list index out of range&quot;. What does it mean and how do I fix it?">
               <span class="s-icon"><i class="fa-solid fa-bug"></i></span>
@@ -435,6 +539,41 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Sign-in window -->
+  <div class="modal-backdrop hidden" id="signinModal" role="dialog" aria-modal="true" aria-labelledby="signinTitle">
+    <div class="modal">
+      <button class="icon-btn modal-close" type="button" data-close aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+      <div class="modal-head">
+        <div class="avatar avatar-lg" data-avatar="avatar-lg"></div>
+        <h3 id="signinTitle">Sign in to Primal AI</h3>
+        <p id="signinSub">Get free prompts every month.</p>
+      </div>
+      <div class="auth-buttons">
+        <button class="auth-btn" type="button" data-provider="google"><i class="fa-brands fa-google"></i> Continue with Google</button>
+        <button class="auth-btn" type="button" data-provider="github"><i class="fa-brands fa-github"></i> Continue with GitHub</button>
+        <button class="auth-btn apple" type="button" data-provider="apple"><i class="fa-brands fa-apple"></i> Continue with Apple</button>
+      </div>
+      <p class="modal-note">Primal AI only uses your account to save your plan and count your prompts.</p>
+    </div>
+  </div>
+
+  <!-- Plans window -->
+  <div class="modal-backdrop hidden" id="plansModal" role="dialog" aria-modal="true" aria-labelledby="plansTitle">
+    <div class="modal wide">
+      <button class="icon-btn modal-close" type="button" data-close aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+      <div class="modal-head">
+        <h3 id="plansTitle">Choose your plan</h3>
+        <p>Prompts reset on the 1st of every month. Cancel anytime.</p>
+      </div>
+      <div id="ownerNote" class="owner-note hidden">👑 You're the owner, so you have everything with no limits.</div>
+      <div class="plans-grid" id="plansGrid"></div>
+      <div class="plans-foot" id="plansFoot"></div>
+    </div>
+  </div>
+
+  <!-- Sign-in library (Supabase) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <script src="script.js"></script>
 </body>

@@ -1,6 +1,15 @@
-// api/chat.js — Vercel serverless function for Primal AI (by Primal VR)
-// Calls the Groq API. The API key stays on the server (process.env.GROQ_API_KEY).
-// Owner mode: set OWNER_CODE in Vercel, then type "/owner YOUR_CODE" in the chat.
+// api/chat.js — Primal AI server (by Primal VR)
+//
+// One function handles everything the page needs:
+//   GET                                -> public settings for the page (sign-in buttons, plans)
+//   POST { checkOwner: true, ownerCode }-> checks the owner code
+//   POST { action: "status" }          -> the signed-in account's plan and prompts used this month
+//   POST { action: "checkout", plan }  -> a Stripe payment page for Basic or Pro
+//   POST { action: "portal" }          -> the Stripe page to change or cancel a plan
+//   POST { messages }                  -> chat with Primal AI (uses one prompt)
+//
+// Settings live in Vercel > Settings > Environment Variables (see SETUP.md).
+// If the Supabase settings are missing, accounts are switched off and anyone can chat.
 
 import { createHash, timingSafeEqual } from "node:crypto";
 
@@ -9,6 +18,7 @@ const DEFAULT_MODEL = "openai/gpt-oss-120b";
 const MAX_MESSAGES = 20; // keep only the last 20 user/assistant messages
 const MAX_CHARS_PER_MESSAGE = 16000; // stops one giant paste from breaking the request
 const TIMEOUT_MS = 55000;
+const PLAN_NAMES = { free: "Free", basic: "Basic", pro: "Pro" };
 
 const SYSTEM_PROMPT = [
   "You are Primal AI, a friendly coding assistant created by Primal VR to help students with coding and debugging.",
@@ -47,13 +57,40 @@ function buildSystemPrompt(isOwner) {
   return isOwner ? SYSTEM_PROMPT + "\n" + OWNER_RULES : SYSTEM_PROMPT + "\n" + FOCUS_RULES;
 }
 
-// Compares two codes without leaking timing information.
-function sameCode(a, b) {
-  const ha = createHash("sha256").update(String(a)).digest();
-  const hb = createHash("sha256").update(String(b)).digest();
-  return timingSafeEqual(ha, hb);
+// ===== Settings =====
+function env(name) {
+  return (process.env[name] || "").trim();
 }
 
+function limitFrom(name, fallback) {
+  const raw = env(name);
+  if (!raw) return fallback;
+  if (/^(unlimited|-1)$/i.test(raw)) return -1;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+function settings() {
+  const providers = (env("SIGNIN_PROVIDERS") || "google,github,apple")
+    .split(",")
+    .map((p) => p.trim().toLowerCase())
+    .filter((p) => p === "google" || p === "github" || p === "apple");
+  return {
+    groqKey: env("GROQ_API_KEY"),
+    model: env("GROQ_MODEL") || DEFAULT_MODEL,
+    ownerCode: env("OWNER_CODE"),
+    supabaseUrl: env("SUPABASE_URL").replace(/\/+$/, ""),
+    supabasePublicKey: env("SUPABASE_PUBLISHABLE_KEY") || env("SUPABASE_ANON_KEY"),
+    supabaseSecretKey: env("SUPABASE_SECRET_KEY") || env("SUPABASE_SERVICE_ROLE_KEY"),
+    stripeKey: env("STRIPE_SECRET_KEY"),
+    priceIds: { basic: env("STRIPE_PRICE_BASIC"), pro: env("STRIPE_PRICE_PRO") },
+    priceLabels: { basic: env("BASIC_PRICE_LABEL") || "$10", pro: env("PRO_PRICE_LABEL") || "$25" },
+    providers,
+    limits: { free: limitFrom("FREE_PROMPTS", 40), basic: limitFrom("BASIC_PROMPTS", 500), pro: limitFrom("PRO_PROMPTS", -1) }
+  };
+}
+
+// ===== Small helpers =====
 function sendJson(res, status, payload) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -70,10 +107,207 @@ function stripThinking(text) {
     .trim();
 }
 
+// Compares two codes without leaking timing information.
+function sameCode(a, b) {
+  const ha = createHash("sha256").update(String(a)).digest();
+  const hb = createHash("sha256").update(String(b)).digest();
+  return timingSafeEqual(ha, hb);
+}
+
+function nextMonthStart() {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+}
+
+function resetDateLabel() {
+  return nextMonthStart().toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
+}
+
+function usagePayload(u) {
+  return {
+    plan: u.plan,
+    planName: PLAN_NAMES[u.plan] || u.plan,
+    used: u.used,
+    limit: u.limit,
+    resetsOn: nextMonthStart().toISOString()
+  };
+}
+
+function siteOrigin(req) {
+  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim();
+  const proto = String(req.headers["x-forwarded-proto"] || "https").split(",")[0].trim();
+  if (!/^[a-z0-9.-]+(:\d+)?$/i.test(host)) return "";
+  return (proto === "http" ? "http" : "https") + "://" + host;
+}
+
+// ===== Supabase (accounts + prompt counts) =====
+async function supabaseFetch(s, path, options = {}) {
+  const res = await fetch(s.supabaseUrl + path, {
+    method: options.method || "GET",
+    headers: {
+      apikey: s.supabaseSecretKey,
+      Authorization: "Bearer " + s.supabaseSecretKey,
+      "Content-Type": "application/json",
+      ...(options.headers || {})
+    },
+    body: options.body === undefined ? undefined : JSON.stringify(options.body)
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error("Supabase " + res.status + ": " + text.slice(0, 300));
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Checks the sign-in token the page sends and returns { id, email }, or null.
+async function getUser(s, req) {
+  const header = String(req.headers.authorization || "");
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  if (!token) return null;
+  try {
+    const res = await fetch(s.supabaseUrl + "/auth/v1/user", {
+      headers: { apikey: s.supabasePublicKey, Authorization: "Bearer " + token }
+    });
+    if (!res.ok) return null;
+    const user = await res.json();
+    return user && user.id ? { id: user.id, email: user.email || null } : null;
+  } catch {
+    return null;
+  }
+}
+
+function promptUsage(s, user, action) {
+  return supabaseFetch(s, "/rest/v1/rpc/prompt_usage", {
+    method: "POST",
+    body: { p_user: user.id, p_email: user.email, p_limits: s.limits, p_action: action }
+  });
+}
+
+async function getProfile(s, userId) {
+  const rows = await supabaseFetch(
+    s,
+    "/rest/v1/profiles?id=eq." + encodeURIComponent(userId) + "&select=plan,stripe_customer_id,stripe_subscription_id"
+  );
+  return (Array.isArray(rows) && rows[0]) || {};
+}
+
+// ===== Stripe (payments) =====
+async function stripePost(s, path, params) {
+  const res = await fetch("https://api.stripe.com/v1/" + path, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + s.stripeKey,
+      "Content-Type": "application/x-www-form-urlencoded"
+    },
+    body: new URLSearchParams(params).toString()
+  });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (!res.ok) throw new Error("Stripe " + res.status + ": " + ((data && data.error && data.error.message) || "error"));
+  return data;
+}
+
+// ===== Account actions =====
+async function handleAccountAction(req, res, s, body, flags) {
+  if (!flags.accountsOn) return sendJson(res, 400, { error: "Accounts aren't set up yet." });
+
+  const user = await getUser(s, req);
+  if (!user) return sendJson(res, 401, { error: "Please sign in first.", needSignIn: true });
+
+  try {
+    if (body.action === "status") {
+      const u = await promptUsage(s, user, "peek");
+      return sendJson(res, 200, { email: user.email, usage: usagePayload(u) });
+    }
+
+    const origin = siteOrigin(req);
+    if (!origin) return sendJson(res, 400, { error: "Couldn't work out the website address." });
+
+    if (body.action === "checkout") {
+      if (!flags.billingOn) return sendJson(res, 400, { error: "Plans aren't set up yet. Check back soon!" });
+      const plan = body.plan === "pro" || body.plan === "basic" ? body.plan : null;
+      if (!plan) return sendJson(res, 400, { error: "Pick the Basic or Pro plan." });
+
+      const profile = await getProfile(s, user.id);
+
+      // Already paying? Send them to Stripe's page to switch or cancel instead of paying twice.
+      if (profile.plan && profile.plan !== "free" && profile.stripe_customer_id) {
+        const portal = await stripePost(s, "billing_portal/sessions", {
+          customer: profile.stripe_customer_id,
+          return_url: origin + "/"
+        });
+        return sendJson(res, 200, { url: portal.url });
+      }
+
+      const params = {
+        mode: "subscription",
+        "line_items[0][price]": s.priceIds[plan],
+        "line_items[0][quantity]": "1",
+        success_url: origin + "/?checkout=success",
+        cancel_url: origin + "/?checkout=cancel",
+        client_reference_id: user.id,
+        "metadata[user_id]": user.id,
+        "metadata[plan]": plan,
+        "subscription_data[metadata][user_id]": user.id,
+        "subscription_data[metadata][plan]": plan,
+        allow_promotion_codes: "true"
+      };
+      if (profile.stripe_customer_id) params.customer = profile.stripe_customer_id;
+      else if (user.email) params.customer_email = user.email;
+
+      const session = await stripePost(s, "checkout/sessions", params);
+      return sendJson(res, 200, { url: session.url });
+    }
+
+    if (body.action === "portal") {
+      if (!flags.billingOn) return sendJson(res, 400, { error: "Plans aren't set up yet." });
+      const profile = await getProfile(s, user.id);
+      if (!profile.stripe_customer_id) return sendJson(res, 400, { error: "You don't have a paid plan yet." });
+      const portal = await stripePost(s, "billing_portal/sessions", {
+        customer: profile.stripe_customer_id,
+        return_url: origin + "/"
+      });
+      return sendJson(res, 200, { url: portal.url });
+    }
+
+    return sendJson(res, 400, { error: "Unknown action." });
+  } catch (err) {
+    console.error(err);
+    return sendJson(res, 502, { error: "Something went wrong with your account. Please try again." });
+  }
+}
+
+// ===== Main handler =====
 export default async function handler(req, res) {
+  const s = settings();
+  const accountsOn = Boolean(s.supabaseUrl && s.supabasePublicKey && s.supabaseSecretKey);
+  const billingOn = Boolean(accountsOn && s.stripeKey && s.priceIds.basic && s.priceIds.pro);
+
+  // Public settings for the page (nothing secret here).
+  if (req.method === "GET") {
+    return sendJson(res, 200, {
+      accounts: accountsOn,
+      billing: billingOn,
+      supabaseUrl: accountsOn ? s.supabaseUrl : "",
+      supabaseKey: accountsOn ? s.supabasePublicKey : "",
+      providers: s.providers,
+      plans: {
+        free: { name: "Free", limit: s.limits.free, price: "$0" },
+        basic: { name: "Basic", limit: s.limits.basic, price: s.priceLabels.basic },
+        pro: { name: "Pro", limit: s.limits.pro, price: s.priceLabels.pro }
+      }
+    });
+  }
+
   if (req.method !== "POST") {
-    res.setHeader("Allow", "POST");
-    return sendJson(res, 405, { error: "Method not allowed. Send a POST request." });
+    res.setHeader("Allow", "GET, POST");
+    return sendJson(res, 405, { error: "Method not allowed." });
   }
 
   // Read the body (Vercel usually parses JSON for us, but handle strings too).
@@ -88,12 +322,11 @@ export default async function handler(req, res) {
   if (!body || typeof body !== "object") body = {};
 
   // Owner check (the code is only ever compared here on the server).
-  const ownerSetting = (process.env.OWNER_CODE || "").trim();
   const sentCode = typeof body.ownerCode === "string" ? body.ownerCode.trim() : "";
-  const isOwner = Boolean(ownerSetting && sentCode && sameCode(sentCode, ownerSetting));
+  const isOwner = Boolean(s.ownerCode && sentCode && sameCode(sentCode, s.ownerCode));
 
   if (body.checkOwner) {
-    if (!ownerSetting) {
+    if (!s.ownerCode) {
       return sendJson(res, 400, {
         owner: false,
         error: "Owner mode isn't set up yet. Add OWNER_CODE in Vercel (Settings > Environment Variables) and redeploy."
@@ -106,15 +339,11 @@ export default async function handler(req, res) {
     return sendJson(res, 200, { owner: true });
   }
 
-  const apiKey = (process.env.GROQ_API_KEY || "").trim();
-  if (!apiKey) {
-    return sendJson(res, 500, {
-      error: "The server is missing GROQ_API_KEY. Add it in Vercel (Settings > Environment Variables) and redeploy."
-    });
+  if (body.action === "status" || body.action === "checkout" || body.action === "portal") {
+    return handleAccountAction(req, res, s, body, { accountsOn, billingOn });
   }
 
-  const model = (process.env.GROQ_MODEL || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
-
+  // ===== Chat =====
   if (!Array.isArray(body.messages)) {
     return sendJson(res, 400, {
       error: 'Send JSON like { "messages": [{ "role": "user", "content": "Hello" }] }.'
@@ -136,6 +365,56 @@ export default async function handler(req, res) {
     return sendJson(res, 400, { error: "Please send at least one user message." });
   }
 
+  if (!s.groqKey) {
+    return sendJson(res, 500, {
+      error: "The server is missing GROQ_API_KEY. Add it in Vercel (Settings > Environment Variables) and redeploy."
+    });
+  }
+
+  // Accounts + monthly prompt limits (the owner skips all of this).
+  let user = null;
+  let usage = null;
+  let reserved = false;
+
+  if (accountsOn && !isOwner) {
+    user = await getUser(s, req);
+    if (!user) return sendJson(res, 401, { error: "Please sign in to chat with Primal AI.", needSignIn: true });
+
+    try {
+      usage = await promptUsage(s, user, "use");
+    } catch (err) {
+      console.error(err);
+      return sendJson(res, 502, { error: "Couldn't check your prompts right now. Please try again." });
+    }
+
+    if (!usage || !usage.allowed) {
+      const planName = PLAN_NAMES[usage && usage.plan] || "Free";
+      const next = usage && usage.plan === "basic" ? "Upgrade to Pro for unlimited prompts" : "Upgrade to Basic or Pro to keep chatting";
+      return sendJson(res, 402, {
+        error: `You've used all ${usage ? usage.limit : 0} ${planName} prompts for this month. ${next}, or wait until they reset on ${resetDateLabel()}.`,
+        limitReached: true,
+        usage: usage ? usagePayload(usage) : null
+      });
+    }
+    reserved = true;
+  }
+
+  // Gives the prompt back if the AI fails to answer.
+  async function refund() {
+    if (!reserved) return;
+    reserved = false;
+    try {
+      usage = await promptUsage(s, user, "refund");
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  async function fail(status, payload) {
+    await refund();
+    return sendJson(res, status, { ...payload, usage: usage ? usagePayload(usage) : null });
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
 
@@ -148,10 +427,10 @@ export default async function handler(req, res) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`
+        Authorization: `Bearer ${s.groqKey}`
       },
       body: JSON.stringify({
-        model,
+        model: s.model,
         messages: [{ role: "system", content: buildSystemPrompt(isOwner) }, ...history],
         temperature: 0.6
       }),
@@ -167,7 +446,7 @@ export default async function handler(req, res) {
   } catch (err) {
     clearTimeout(timer);
     const timedOut = err && err.name === "AbortError";
-    return sendJson(res, timedOut ? 504 : 502, {
+    return fail(timedOut ? 504 : 502, {
       error: timedOut
         ? "Primal AI took too long to answer. Please try again."
         : "Could not reach the AI service. Please try again in a moment."
@@ -192,7 +471,7 @@ export default async function handler(req, res) {
       error = "The AI model setting is not valid. Check GROQ_MODEL in your Vercel settings.";
     }
 
-    return sendJson(res, status, { error, detail });
+    return fail(status, { error, detail });
   }
 
   const choice = data && Array.isArray(data.choices) ? data.choices[0] : null;
@@ -200,8 +479,8 @@ export default async function handler(req, res) {
   const reply = stripThinking(content);
 
   if (!reply) {
-    return sendJson(res, 502, { error: "Primal AI returned an empty answer. Please try again." });
+    return fail(502, { error: "Primal AI returned an empty answer. Please try again." });
   }
 
-  return sendJson(res, 200, { reply, owner: isOwner });
+  return sendJson(res, 200, { reply, owner: isOwner, usage: usage ? usagePayload(usage) : null });
 }

@@ -6,11 +6,12 @@
   const CONFIG = {
     name: "Primal AI",
     maker: "Primal VR",
-    image: "https://res.cloudinary.com/dqqyvozdw/image/upload/v1794829406/lxzzqilpwcoxhypl940a.jpg",
+    image: "/primal-ai.png",
     apiUrl: "/api/chat",
     storageKey: "primalai_chats_v1",
     currentKey: "primalai_current_v1",
     ownerKey: "primalai_owner_v1",
+    draftKey: "primalai_draft_v1",
     maxChats: 50,
     maxHistory: 20
   };
@@ -32,7 +33,17 @@
     input: $("#input"),
     sendBtn: $("#sendBtn"),
     ownerBadge: $("#ownerBadge"),
-    toast: $("#toast")
+    toast: $("#toast"),
+    usagePill: $("#usagePill"),
+    accountBox: $("#accountBox"),
+    welcomeSignin: $("#welcomeSignin"),
+    welcomeSigninText: $("#welcomeSigninText"),
+    signinModal: $("#signinModal"),
+    signinSub: $("#signinSub"),
+    plansModal: $("#plansModal"),
+    plansGrid: $("#plansGrid"),
+    plansFoot: $("#plansFoot"),
+    ownerNote: $("#ownerNote")
   };
 
   // ===== State =====
@@ -44,6 +55,12 @@
   let imageFailed = false;
   let ownerCode = "";      // saved owner code (checked by the server every time)
   let toastTimer = null;
+  const account = {
+    config: null,   // public settings from the server (GET /api/chat)
+    client: null,   // Supabase sign-in client
+    session: null,  // the signed-in session (null = signed out)
+    usage: null     // { plan, planName, used, limit, resetsOn }
+  };
   try { ownerCode = localStorage.getItem(CONFIG.ownerKey) || ""; } catch (_) { ownerCode = ""; }
 
   const isTouch = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
@@ -402,7 +419,7 @@
     typingEl = null;
   }
 
-  function showError(text) {
+  function showError(text, kind) {
     const row = document.createElement("div");
     row.className = "msg ai error";
     const body = document.createElement("div");
@@ -416,7 +433,15 @@
     const retry = document.createElement("button");
     retry.type = "button";
     retry.className = "retry-btn";
-    retry.innerHTML = '<i class="fa-solid fa-rotate-right"></i> Try again';
+    if (kind === "signin") {
+      retry.setAttribute("data-open", "signin");
+      retry.innerHTML = '<i class="fa-solid fa-right-to-bracket"></i> Sign in';
+    } else if (kind === "plans") {
+      retry.setAttribute("data-open", "plans");
+      retry.innerHTML = '<i class="fa-solid fa-arrow-up"></i> See plans';
+    } else {
+      retry.innerHTML = '<i class="fa-solid fa-rotate-right"></i> Try again';
+    }
     wrap.append(p, retry);
     card.appendChild(wrap);
     body.appendChild(card);
@@ -552,6 +577,7 @@
       else localStorage.removeItem(CONFIG.ownerKey);
     } catch (_) { /* storage not available */ }
     els.ownerBadge.classList.toggle("hidden", !ownerCode);
+    renderAccount();
   }
 
   // "/owner YOUR_CODE" turns owner mode on, "/owner off" turns it off.
@@ -591,6 +617,330 @@
     }
   }
 
+  // ===== Accounts & plans =====
+  function accountsOn() {
+    return Boolean(account.config && account.config.accounts && account.client);
+  }
+
+  function signedIn() {
+    return Boolean(account.session);
+  }
+
+  function canChat() {
+    return Boolean(ownerCode) || !accountsOn() || signedIn();
+  }
+
+  function limitText(limit) {
+    return limit < 0 ? "Unlimited" : String(limit);
+  }
+
+  function freeLimit() {
+    return account.config && account.config.plans ? account.config.plans.free.limit : 40;
+  }
+
+  function outOfPrompts() {
+    const u = account.usage;
+    return Boolean(!ownerCode && accountsOn() && signedIn() && u && u.limit >= 0 && u.used >= u.limit);
+  }
+
+  async function authHeaders() {
+    const headers = { "Content-Type": "application/json" };
+    if (account.client) {
+      try {
+        const result = await account.client.auth.getSession();
+        account.session = result && result.data ? result.data.session : null;
+      } catch (_) { /* keep the last session */ }
+      if (account.session && account.session.access_token) {
+        headers.Authorization = "Bearer " + account.session.access_token;
+      }
+    }
+    return headers;
+  }
+
+  let statusBusy = false;
+  async function refreshStatus() {
+    if (!accountsOn() || !signedIn() || statusBusy) return;
+    statusBusy = true;
+    try {
+      const res = await fetch(CONFIG.apiUrl, {
+        method: "POST",
+        headers: await authHeaders(),
+        body: JSON.stringify({ action: "status" })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && data.usage) {
+        account.usage = data.usage;
+        renderAccount();
+      }
+    } catch (_) { /* try again later */ }
+    statusBusy = false;
+  }
+
+  async function loadAccounts() {
+    try {
+      const res = await fetch(CONFIG.apiUrl, { method: "GET" });
+      account.config = res.ok ? await res.json() : null;
+    } catch (_) {
+      account.config = null;
+    }
+
+    if (account.config && account.config.accounts) {
+      const lib = window.supabase;
+      if (lib && typeof lib.createClient === "function") {
+        account.client = lib.createClient(account.config.supabaseUrl, account.config.supabaseKey, {
+          auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+        });
+        try {
+          const result = await account.client.auth.getSession();
+          account.session = result && result.data ? result.data.session : null;
+        } catch (_) {
+          account.session = null;
+        }
+        account.client.auth.onAuthStateChange((event, session) => {
+          account.session = session || null;
+          if (!session) account.usage = null;
+          renderAccount();
+          // Supabase asks us not to call it again inside this callback, so wait a moment.
+          if (session && event === "SIGNED_IN") setTimeout(refreshStatus, 0);
+        });
+      } else {
+        toast("Sign-in couldn't load. Please refresh the page.", "bad");
+      }
+    }
+
+    renderAccount();
+    if (signedIn()) refreshStatus();
+  }
+
+  async function signIn(provider) {
+    if (!account.client) {
+      toast("Sign-in isn't ready yet. Please refresh the page.", "bad");
+      return;
+    }
+    // Keep whatever they typed so it's still there after signing in.
+    try { sessionStorage.setItem(CONFIG.draftKey, els.input.value); } catch (_) { /* ignore */ }
+    const result = await account.client.auth.signInWithOAuth({
+      provider: provider,
+      options: { redirectTo: location.origin + location.pathname }
+    });
+    if (result && result.error) toast("Couldn't start sign-in: " + result.error.message, "bad");
+  }
+
+  async function signOut() {
+    if (account.client) {
+      try { await account.client.auth.signOut(); } catch (_) { /* ignore */ }
+    }
+    account.session = null;
+    account.usage = null;
+    renderAccount();
+    toast("You're signed out.");
+  }
+
+  async function billingRequest(action, plan, button) {
+    if (!signedIn()) {
+      openModal("signin");
+      return;
+    }
+    const oldHtml = button ? button.innerHTML : "";
+    if (button) {
+      button.disabled = true;
+      button.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Opening…';
+    }
+    try {
+      const res = await fetch(CONFIG.apiUrl, {
+        method: "POST",
+        headers: await authHeaders(),
+        body: JSON.stringify({ action: action, plan: plan })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && data.url) {
+        location.href = data.url;
+        return;
+      }
+      toast((data && data.error) || "Couldn't open the payment page. Please try again.", "bad");
+    } catch (_) {
+      toast("Couldn't reach the server. Please try again.", "bad");
+    }
+    if (button) {
+      button.disabled = false;
+      button.innerHTML = oldHtml;
+    }
+  }
+
+  function renderAccount() {
+    const on = accountsOn();
+    const u = account.usage;
+    const free = freeLimit();
+
+    // Top bar pill
+    let pill = "";
+    let low = false;
+    if (ownerCode) pill = "👑 Unlimited";
+    else if (on && !signedIn()) pill = '<i class="fa-solid fa-right-to-bracket"></i> Sign in';
+    else if (on && u) {
+      if (u.limit < 0) pill = '<i class="fa-solid fa-infinity"></i> ' + escapeHtml(u.planName);
+      else {
+        const left = Math.max(u.limit - u.used, 0);
+        low = left <= Math.max(3, Math.round(u.limit * 0.1));
+        pill = '<i class="fa-solid fa-bolt"></i> ' + left + " left";
+      }
+    }
+    els.usagePill.innerHTML = pill;
+    els.usagePill.classList.toggle("hidden", !pill);
+    els.usagePill.classList.toggle("low", low);
+    els.usagePill.title = on && !signedIn() && !ownerCode ? "Sign in" : "See plans";
+
+    // Welcome screen
+    const showWelcomeSignin = on && !signedIn() && !ownerCode;
+    els.welcomeSignin.classList.toggle("hidden", !showWelcomeSignin);
+    els.welcomeSigninText.textContent = free + " free prompts every month";
+    els.signinSub.textContent = "Get " + free + " free prompts every month.";
+
+    // Sidebar account box
+    if (!on) {
+      els.accountBox.classList.add("hidden");
+      els.accountBox.innerHTML = "";
+    } else if (!signedIn()) {
+      els.accountBox.classList.remove("hidden");
+      els.accountBox.innerHTML =
+        '<button type="button" class="btn-primary" data-open="signin"><i class="fa-solid fa-right-to-bracket"></i> Sign in</button>' +
+        '<p class="account-hint">' + free + " free prompts every month</p>";
+    } else {
+      const user = account.session.user || {};
+      const email = user.email || "Signed in";
+      const plan = u ? u.plan : "free";
+      let usageHtml = '<div class="usage-text"><span>Loading your plan…</span></div>';
+      if (ownerCode) {
+        usageHtml = '<div class="usage-text"><span>👑 Owner: unlimited prompts</span></div>';
+      } else if (u) {
+        const pct = u.limit < 0 ? 100 : Math.min(100, Math.round((u.used / Math.max(u.limit, 1)) * 100));
+        const left = u.limit < 0 ? Infinity : u.limit - u.used;
+        usageHtml =
+          '<div class="usage-bar' + (left <= 3 ? " low" : "") + '"><span style="width:' + pct + '%"></span></div>' +
+          '<div class="usage-text"><span>' + (u.limit < 0 ? "Unlimited prompts" : u.used + " / " + u.limit + " prompts") +
+          "</span><span>this month</span></div>";
+      }
+      const button =
+        plan === "free"
+          ? '<button type="button" class="btn-primary" data-open="plans"><i class="fa-solid fa-arrow-up"></i> Upgrade</button>'
+          : '<button type="button" class="btn-soft" data-open="plans"><i class="fa-regular fa-credit-card"></i> Manage plan</button>';
+      els.accountBox.classList.remove("hidden");
+      els.accountBox.innerHTML =
+        '<div class="account-row"><div class="account-initial">' + escapeHtml(email.charAt(0).toUpperCase()) + "</div>" +
+        '<div class="account-email">' + escapeHtml(email) +
+        '<small><span class="plan-tag ' + escapeHtml(plan) + '">' + escapeHtml(u ? u.planName : "Free") + "</span> plan</small></div>" +
+        '<button type="button" class="icon-btn" data-action="signout" title="Sign out" aria-label="Sign out"><i class="fa-solid fa-right-from-bracket"></i></button></div>' +
+        usageHtml + (ownerCode ? "" : button);
+    }
+
+    if (!els.plansModal.classList.contains("hidden")) renderPlans();
+  }
+
+  function renderPlans() {
+    const plans = account.config && account.config.plans;
+    const billing = Boolean(account.config && account.config.billing);
+    const current = signedIn() ? (account.usage ? account.usage.plan : "free") : "";
+    els.ownerNote.classList.toggle("hidden", !ownerCode);
+    if (!plans) {
+      els.plansGrid.innerHTML = '<p class="account-hint">Plans aren\'t available right now.</p>';
+      els.plansFoot.innerHTML = "";
+      return;
+    }
+
+    const cards = [
+      { id: "free", features: [limitText(plans.free.limit) + " prompts a month", "Coding help and debugging", "Chats saved on your device"] },
+      { id: "basic", features: [limitText(plans.basic.limit) + " prompts a month", "Everything in Free", "Cancel anytime"] },
+      { id: "pro", badge: "Best value", features: [limitText(plans.pro.limit) + " prompts a month", "Everything in Basic", "Cancel anytime"] }
+    ];
+
+    els.plansGrid.innerHTML = cards
+      .map((card) => {
+        const plan = plans[card.id];
+        const isCurrent = current === card.id;
+        let button;
+        if (isCurrent) {
+          button = '<button type="button" class="btn-soft" disabled>Your current plan</button>';
+        } else if (card.id === "free") {
+          button = current && current !== "free"
+            ? '<button type="button" class="btn-soft" data-action="portal">Manage or cancel</button>'
+            : '<button type="button" class="btn-soft" data-open="signin">Start free</button>';
+        } else if (!billing) {
+          button = '<button type="button" class="btn-soft" disabled>Coming soon</button>';
+        } else {
+          const verb = current && current !== "free" ? "Switch to " : "Get ";
+          button =
+            '<button type="button" class="' + (card.id === "pro" ? "btn-primary" : "btn-soft") +
+            '" data-action="checkout" data-plan="' + card.id + '">' + verb + escapeHtml(plan.name) + "</button>";
+        }
+        return (
+          '<div class="plan-card' + (card.badge ? " featured" : "") + (isCurrent ? " current" : "") + '">' +
+          (card.badge ? '<span class="plan-badge">' + card.badge + "</span>" : "") +
+          '<div class="plan-name">' + escapeHtml(plan.name) + "</div>" +
+          '<div class="plan-price">' + escapeHtml(plan.price) + (card.id === "free" ? "" : " <small>/ month</small>") + "</div>" +
+          "<ul>" + card.features.map((f) => '<li><i class="fa-solid fa-check"></i><span>' + escapeHtml(f) + "</span></li>").join("") + "</ul>" +
+          button + "</div>"
+        );
+      })
+      .join("");
+
+    els.plansFoot.innerHTML = current && current !== "free" && billing
+      ? '<button type="button" data-action="portal">Manage billing or cancel</button>'
+      : "Payments are handled safely by Stripe.";
+  }
+
+  function openModal(name) {
+    if (name === "signin" && signedIn()) name = "plans";
+    const modal = name === "plans" ? els.plansModal : els.signinModal;
+    if (name === "plans") renderPlans();
+    if (name === "signin") {
+      const providers = (account.config && account.config.providers) || [];
+      modal.querySelectorAll("[data-provider]").forEach((btn) => {
+        btn.classList.toggle("hidden", providers.indexOf(btn.getAttribute("data-provider")) === -1);
+      });
+    }
+    closeModals();
+    closeSidebar();
+    modal.classList.remove("hidden");
+  }
+
+  function closeModals() {
+    els.signinModal.classList.add("hidden");
+    els.plansModal.classList.add("hidden");
+  }
+
+  // Coming back from Stripe or a sign-in page
+  function handleReturnFromCheckout() {
+    const params = new URLSearchParams(location.search);
+    const result = params.get("checkout");
+    if (!result) return;
+    params.delete("checkout");
+    const rest = params.toString();
+    history.replaceState(null, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
+    if (result === "success") {
+      toast("🎉 Thanks! Your plan will be ready in a few seconds.", "good");
+      let tries = 0;
+      const timer = setInterval(() => {
+        tries++;
+        refreshStatus();
+        if (tries >= 6 || (account.usage && account.usage.plan !== "free")) clearInterval(timer);
+      }, 2500);
+    } else {
+      toast("Checkout canceled. No money was taken.");
+    }
+  }
+
+  function restoreDraft() {
+    try {
+      const draft = sessionStorage.getItem(CONFIG.draftKey);
+      if (draft) {
+        els.input.value = draft;
+        autoGrow();
+        updateSendState();
+      }
+      sessionStorage.removeItem(CONFIG.draftKey);
+    } catch (_) { /* ignore */ }
+  }
+
   // ===== Sending messages =====
   function send(rawText) {
     const text = String(rawText || "").trim();
@@ -599,6 +949,16 @@
       return;
     }
     if (!text || busy) return;
+
+    if (!canChat()) {
+      openModal("signin");
+      return;
+    }
+    if (outOfPrompts()) {
+      openModal("plans");
+      toast("You've used all your prompts for this month.", "bad");
+      return;
+    }
 
     if (!current) {
       current = { id: uid(), title: makeTitle(text), created: Date.now(), updated: Date.now(), messages: [] };
@@ -643,6 +1003,7 @@
     showTyping();
 
     let errorText = null;
+    let errorKind = "retry";
     try {
       const history = chat.messages
         .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
@@ -651,17 +1012,24 @@
 
       const res = await fetch(CONFIG.apiUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: await authHeaders(),
         body: JSON.stringify(ownerCode ? { messages: history, ownerCode: ownerCode } : { messages: history })
       });
 
       let data = null;
       try { data = await res.json(); } catch (_) { data = null; }
 
+      if (data && data.usage) {
+        account.usage = data.usage;
+        renderAccount();
+      }
+
       if (!res.ok || !data || typeof data.reply !== "string" || !data.reply.trim()) {
         const error = new Error((data && data.error) || "");
         error.isChatError = true;
         error.status = res.ok ? 502 : res.status;
+        if (data && data.needSignIn) error.kind = "signin";
+        if (data && data.limitReached) error.kind = "plans";
         throw error;
       }
 
@@ -684,12 +1052,15 @@
       }
     } catch (err) {
       errorText = friendlyError(err);
+      if (err && err.kind) errorKind = err.kind;
     } finally {
       busy = false;
       pendingChat = null;
       removeTyping();
-      if (errorText && current === chat) showError(errorText);
+      if (errorText && current === chat) showError(errorText, errorKind);
       updateSendState();
+      if (errorKind === "signin") openModal("signin");
+      if (errorKind === "plans") openModal("plans");
     }
   }
 
@@ -719,7 +1090,7 @@
     }
 
     const retry = event.target.closest(".retry-btn");
-    if (retry) {
+    if (retry && !retry.hasAttribute("data-open")) {
       if (busy) return;
       retry.closest(".msg").remove();
       requestReply();
@@ -764,13 +1135,43 @@
   }
 
   // ===== Events =====
+  document.addEventListener("click", (event) => {
+    const opener = event.target.closest("[data-open]");
+    if (opener) {
+      openModal(opener.getAttribute("data-open"));
+      return;
+    }
+    const provider = event.target.closest("[data-provider]");
+    if (provider) {
+      signIn(provider.getAttribute("data-provider"));
+      return;
+    }
+    if (event.target.closest("[data-close]") || event.target.classList.contains("modal-backdrop")) {
+      closeModals();
+      return;
+    }
+    const action = event.target.closest("[data-action]");
+    if (!action || action.closest(".actions")) return;
+    const name = action.getAttribute("data-action");
+    if (name === "signout") signOut();
+    if (name === "checkout") billingRequest("checkout", action.getAttribute("data-plan"), action);
+    if (name === "portal") billingRequest("portal", null, action);
+  });
+
+  els.usagePill.addEventListener("click", () => {
+    openModal(accountsOn() && !signedIn() && !ownerCode ? "signin" : "plans");
+  });
+
   els.menuBtn.addEventListener("click", openSidebar);
   els.closeSidebar.addEventListener("click", closeSidebar);
   els.overlay.addEventListener("click", closeSidebar);
   els.newChatBtn.addEventListener("click", newChat);
   els.topNewChat.addEventListener("click", newChat);
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeSidebar();
+    if (event.key === "Escape") {
+      closeSidebar();
+      closeModals();
+    }
   });
 
   document.querySelectorAll(".suggestion").forEach((card) => {
@@ -799,6 +1200,8 @@
   function init() {
     fillStaticAvatars();
     setOwner(ownerCode);
+    restoreDraft();
+    loadAccounts().then(handleReturnFromCheckout);
     let savedId = "";
     try { savedId = localStorage.getItem(CONFIG.currentKey) || ""; } catch (_) { savedId = ""; }
     current = chats.find((c) => c.id === savedId) || null;
