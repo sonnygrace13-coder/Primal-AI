@@ -275,3 +275,16 @@ That's it — Primal AI will search the web on its own when a question needs cur
 ## Owner guide screen
 
 The first time you enter your owner code, a screen pops up listing everything you can do as the owner. To see it again anytime, click the **crown button** in the top bar (next to the gear), click the **Owner** badge by the title, or just type `/owner` on its own. Only the owner sees this button.
+
+## Showing up on Google
+
+The site now has the tags Google needs (title, description, preview image, `robots.txt`, and `sitemap.xml`). But Google won't find you on its own — you have to tell it your site exists. Do this once:
+
+1. **If your site is NOT at `primal-ai.vercel.app`:** first change that URL in three places (`index.html` SEO tags, `robots.txt`, and `sitemap.xml`), then redeploy.
+2. Go to **search.google.com/search-console** and sign in with your Google account.
+3. Click **Add property** → choose **URL prefix** → paste your full site link (e.g. `https://primal-ai.vercel.app`) → **Continue**.
+4. Verify you own it. The easiest way on Vercel: pick the **HTML tag** method, copy the `<meta name="google-site-verification" ...>` line it gives you, paste it into `index.html` right under the other `<meta>` tags, redeploy, then click **Verify**.
+5. Once verified, open **Sitemaps** in the left menu, type `sitemap.xml`, and click **Submit**.
+6. Open **URL Inspection** at the top, paste your site link, and click **Request indexing**.
+
+**Honest expectations:** getting indexed takes anywhere from a few days to a few weeks — it's not instant. And ranking #1 for the exact words "Primal AI" is hard, because other things may share that name and a brand-new site has no reputation yet. Two things help the most: a **custom domain** (like `primalai.com` instead of a `vercel.app` link — it looks more official to Google) and **other sites linking to yours** (share the link anywhere you can). Searching your full link or "Primal AI Primal VR" will find you much sooner than the two words alone.
