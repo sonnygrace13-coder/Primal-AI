@@ -127,6 +127,7 @@ function settings() {
     groqKey: env("GROQ_API_KEY"),
     visionModel: env("MODEL_VISION") || "qwen/qwen3.6-27b",
     tavilyKey: env("TAVILY_API_KEY"),
+    elevenKey: env("ELEVENLABS_API_KEY"),
     ownerCode: env("OWNER_CODE"),
     ownerTitle: env("OWNER_TITLE") || "KING",
     supabaseUrl: env("SUPABASE_URL").replace(/\/+$/, ""),
@@ -415,6 +416,7 @@ export default async function handler(req, res) {
       providers: s.providers,
       vision: Boolean(s.groqKey),
       webSearch: Boolean(s.groqKey && s.tavilyKey),
+      tts: Boolean(s.elevenKey),
       models: models().map((m) => ({ id: m.id, name: m.name, tagline: m.tagline, minPlan: m.minPlan })),
       plans: {
         free: { name: "Free", limit: s.limits.free, price: "$0" },

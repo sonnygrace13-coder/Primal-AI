@@ -162,9 +162,12 @@ and `SUPABASE_SERVICE_ROLE_KEY` instead of the publishable and secret ones.
 | `MODEL_ULTRA_NAME` | `Maple 5.2 Ultra` | Name of the Ultra mode |
 | `MODEL_SPEEDY` | `openai/gpt-oss-20b` | AI model behind Speedy |
 | `MODEL_PLUS` | `openai/gpt-oss-120b` | AI model behind the Pro mode |
-| `MODEL_ULTRA` | `moonshotai/kimi-k2-instruct-0905` | AI model behind Ultra |
+| `MODEL_ULTRA` | `openai/gpt-oss-120b` | AI model behind Ultra (change to a premium model if your Groq plan has one) |
 | `MODEL_VISION` | `qwen/qwen3.6-27b` | Model used to read uploaded images |
 | `TAVILY_API_KEY` | (none) | Turns on web search. Get a free key at tavily.com |
+| `ELEVENLABS_API_KEY` | (none) | Turns on the realistic voice. Free key at elevenlabs.io |
+| `ELEVENLABS_VOICE_ID` | (Rachel) | Optional: default realistic voice for everyone |
+| `ELEVENLABS_MODEL` | `eleven_turbo_v2_5` | Optional: use `eleven_multilingual_v2` for top quality |
 | `OWNER_TITLE` | `KING` | What Primal AI calls you in owner mode |
 
 If you change a price in Stripe, change the label here too.
@@ -202,7 +205,21 @@ There's a microphone button in the chat box. Tapping it opens a call screen wher
 - It works best in **Chrome and Edge**. Firefox can't do voice input (typing still works, and replies can be read aloud). On iPhone, support varies by iOS version.
 - The available voices and languages come from each person's own device, so the list differs from phone to phone.
 
-You can also change the spoken voice by typing in the chat box: **/voice list** shows the voices on your device, and **/voice NAME** (for example `/voice Samantha`) switches to it. Your choice is saved.
+You can also change the spoken voice by typing in the chat box: **/voice list** shows the voices, and **/voice NAME** switches to it. Your choice is saved.
+
+### Realistic voice (recommended — ElevenLabs free tier)
+
+The built-in browser voices sound robotic. For a genuinely realistic voice, add a free ElevenLabs key and Primal AI will use it automatically (it falls back to the browser voice if the key is missing or the monthly free characters run out):
+
+1. Go to **elevenlabs.io**, make a free account.
+2. Open your profile menu → **API Keys** → create a key and copy it.
+3. In Vercel, add `ELEVENLABS_API_KEY` with that key, and redeploy.
+
+That's it — the voice call now uses the realistic voice. The free tier gives about 10,000 characters a month (plenty for testing).
+
+- **Change the realistic voice:** with ElevenLabs on, `/voice list` shows the realistic voices (Rachel, Adam, Bella, Josh, and more), and `/voice adam` switches to one.
+- **Set a default voice for everyone:** add `ELEVENLABS_VOICE_ID` in Vercel (a voice ID from your ElevenLabs "Voices" page).
+- **Higher quality vs. speed:** by default it uses the fast `eleven_turbo_v2_5` model. For the most lifelike quality (a bit slower), add `ELEVENLABS_MODEL` = `eleven_multilingual_v2` in Vercel.
 
 When you're in owner mode, Primal AI greets and addresses you as **KING**. To change that word, set `OWNER_TITLE` in Vercel.
 

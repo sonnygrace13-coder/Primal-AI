@@ -774,7 +774,7 @@
   const ACCENT_CLASSES = ["accent-purple", "accent-green", "accent-pink", "accent-orange", "accent-teal"];
 
   function loadSettings() {
-    const base = { theme: "cream", accent: "blue", textSize: "md", voiceRate: 1, naturalVoice: true, voiceName: "" };
+    const base = { theme: "cream", accent: "blue", textSize: "md", voiceRate: 1, naturalVoice: true, voiceName: "", elevenVoice: "" };
     try {
       return Object.assign(base, JSON.parse(localStorage.getItem(CONFIG.settingsKey) || "{}"));
     } catch (_) {
@@ -845,7 +845,14 @@
     { code: "ko-KR", name: "Korean" }, { code: "zh-CN", name: "Chinese (Mandarin)" }, { code: "ar-SA", name: "Arabic" },
     { code: "id-ID", name: "Indonesian" }, { code: "vi-VN", name: "Vietnamese" }
   ];
-  const voice = { on: false, listening: false, speaking: false, rec: null, lang: "", voiceName: "", voices: [] };
+  const voice = { on: false, listening: false, speaking: false, rec: null, lang: "", voiceName: "", voices: [], audio: null };
+  // A few of ElevenLabs' built-in voices you can switch to with /voice when neural TTS is on.
+  const ELEVEN_VOICES = { rachel: "21m00Tcm4TlvDq8ikWAM", bella: "EXAVITQu4vr4xnSDxMaL", elli: "MF3mGyEYCl7XYWbV9V6O", domi: "AZnzlk1XvdvUeBnXmlld", sarah: "EXAVITQu4vr4xnSDxMaL", adam: "pNInz6obpgDQGcFmaJgB", antoni: "ErXwobaYiN019PkySvjV", josh: "TxGEqnHWrfWFTfGW9XjX", arnold: "VR6AewLTigWG4xSOukaG", sam: "yoZ06aMxZJJ28mfd3POQ" };
+  function neuralTTS() { return Boolean(account.config && account.config.tts); }
+  function stopSpeaking() {
+    if (ttsSupported) { try { window.speechSynthesis.cancel(); } catch (_) { /* ignore */ } }
+    if (voice.audio) { try { voice.audio.pause(); } catch (_) {} try { voice.audio.src = ""; } catch (_) {} voice.audio = null; }
+  }
   const sttSupported = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
   const ttsSupported = "speechSynthesis" in window;
 
@@ -984,16 +991,27 @@
     send(text); // requestReply speaks the answer because voice.on is true
   }
 
-  function speakReply(text) {
-    if (!voice.on) return;
-    if (!ttsSupported) { startListening(); return; }
-    const clean = String(text || "")
+  function cleanForSpeech(text) {
+    return String(text || "")
       .replace(/```[\s\S]*?```/g, " (code shown on screen) ")
       .replace(/`([^`]+)`/g, "$1")
       .replace(/[*#>_~`]/g, "")
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 700);
+  }
+
+  function speakReply(text) {
+    if (!voice.on) return;
+    const clean = cleanForSpeech(text) || "Done.";
+    if (neuralTTS()) { speakNeural(clean); return; }
+    if (!ttsSupported) { startListening(); return; }
+    speakBrowser(clean);
+  }
+
+  // Built-in browser voices (the robotic ones) — used as a fallback.
+  function speakBrowser(clean) {
+    if (!ttsSupported) { if (voice.on) startListening(); return; }
     try { window.speechSynthesis.cancel(); } catch (_) { /* ignore */ }
     const u = new SpeechSynthesisUtterance(clean || "Done.");
     u.lang = voice.lang;
@@ -1006,12 +1024,39 @@
     try { window.speechSynthesis.speak(u); } catch (_) { if (voice.on) startListening(); }
   }
 
+  // Realistic neural voice via the server (ElevenLabs). Falls back to the browser voice on any error.
+  async function speakNeural(clean) {
+    voice.speaking = true; setCallAvatar("speaking"); setCallStatus("Speaking\u2026");
+    const finish = () => { voice.speaking = false; setCallAvatar(""); voice.audio = null; if (voice.on) startListening(); };
+    const fallback = () => { voice.speaking = false; if (voice.on && ttsSupported) speakBrowser(clean); else finish(); };
+    try {
+      const res = await fetch("/api/tts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: clean, lang: voice.lang, voiceId: settings.elevenVoice || "" })
+      });
+      if (!voice.on) return;
+      if (!res.ok) { fallback(); return; }
+      const blob = await res.blob();
+      if (!voice.on) return;
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      voice.audio = audio;
+      audio.playbackRate = Number(settings.voiceRate) || 1;
+      audio.onended = () => { URL.revokeObjectURL(url); finish(); };
+      audio.onerror = () => { URL.revokeObjectURL(url); fallback(); };
+      audio.play().catch(() => { URL.revokeObjectURL(url); fallback(); });
+    } catch (_) {
+      fallback();
+    }
+  }
+
   function hangUp() {
     voice.on = false;
     voice.listening = false;
     voice.speaking = false;
     stopListening();
-    if (ttsSupported) { try { window.speechSynthesis.cancel(); } catch (_) { /* ignore */ } }
+    stopSpeaking();
     setCallAvatar("");
     setCallMic(false);
     els.callOverlay.classList.add("hidden");
@@ -1501,6 +1546,17 @@
     els.input.value = "";
     autoGrow();
     updateSendState();
+    // When the realistic neural voice is on, /voice switches between the ElevenLabs voices.
+    if (neuralTTS()) {
+      const names = Object.keys(ELEVEN_VOICES);
+      if (!arg || /^list$/i.test(arg)) { toast("Realistic voices: " + names.join(", ") + ". Type /voice NAME to switch."); return; }
+      const key = names.find((k) => k.indexOf(arg.toLowerCase()) >= 0);
+      if (!key) { toast('No realistic voice called "' + arg + '". Type /voice list to see them.', "bad"); return; }
+      settings.elevenVoice = ELEVEN_VOICES[key];
+      saveSettings();
+      toast("Voice set to " + key.charAt(0).toUpperCase() + key.slice(1) + ".", "good");
+      return;
+    }
     if (!ttsSupported) { toast("Voice isn't supported in this browser.", "bad"); return; }
     let list = (voice.voices && voice.voices.length ? voice.voices : (window.speechSynthesis.getVoices() || []));
     if (!list.length) { toast("No voices loaded yet \u2014 open the voice call once, then try again."); return; }
@@ -1783,7 +1839,7 @@
   els.callHangup.addEventListener("click", hangUp);
   els.callMic.addEventListener("click", () => {
     if (voice.listening) stopListening();
-    else { if (ttsSupported) { try { window.speechSynthesis.cancel(); } catch (_) {} } voice.speaking = false; startListening(); }
+    else { stopSpeaking(); voice.speaking = false; startListening(); }
   });
   els.callLang.addEventListener("change", () => {
     voice.lang = els.callLang.value;
