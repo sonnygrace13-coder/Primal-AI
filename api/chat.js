@@ -638,7 +638,13 @@ export default async function handler(req, res) {
       payload.tool_choice = "auto";
     }
 
-    const r = await callGroqOnce(s.groqKey, payload, 45000);
+    // Free Groq tiers rate-limit bursts (429). Retry a couple of times with a short wait
+    // so a quick back-and-forth (especially voice) doesn't fail on a transient limit.
+    let r = await callGroqOnce(s.groqKey, payload, 45000);
+    for (let attempt = 0; attempt < 2 && !r.networkError && r.status === 429; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      r = await callGroqOnce(s.groqKey, payload, 45000);
+    }
 
     if (r.networkError) {
       return fail(r.timedOut ? 504 : 502, {

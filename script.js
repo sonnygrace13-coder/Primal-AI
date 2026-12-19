@@ -845,13 +845,19 @@
     { code: "ko-KR", name: "Korean" }, { code: "zh-CN", name: "Chinese (Mandarin)" }, { code: "ar-SA", name: "Arabic" },
     { code: "id-ID", name: "Indonesian" }, { code: "vi-VN", name: "Vietnamese" }
   ];
-  const voice = { on: false, listening: false, speaking: false, rec: null, lang: "", voiceName: "", voices: [], audio: null };
+  const voice = { on: false, listening: false, speaking: false, muted: false, rec: null, lang: "", voiceName: "", voices: [], audio: null };
   // A few of ElevenLabs' built-in voices you can switch to with /voice when neural TTS is on.
   const ELEVEN_VOICES = { rachel: "21m00Tcm4TlvDq8ikWAM", bella: "EXAVITQu4vr4xnSDxMaL", elli: "MF3mGyEYCl7XYWbV9V6O", domi: "AZnzlk1XvdvUeBnXmlld", sarah: "EXAVITQu4vr4xnSDxMaL", adam: "pNInz6obpgDQGcFmaJgB", antoni: "ErXwobaYiN019PkySvjV", josh: "TxGEqnHWrfWFTfGW9XjX", arnold: "VR6AewLTigWG4xSOukaG", sam: "yoZ06aMxZJJ28mfd3POQ" };
   function neuralTTS() { return Boolean(account.config && account.config.tts); }
   function stopSpeaking() {
     if (ttsSupported) { try { window.speechSynthesis.cancel(); } catch (_) { /* ignore */ } }
-    if (voice.audio) { try { voice.audio.pause(); } catch (_) {} try { voice.audio.src = ""; } catch (_) {} voice.audio = null; }
+    if (voice.audio) {
+      // Detach handlers first so intentionally stopping doesn't trigger the error/fallback path.
+      try { voice.audio.onended = null; voice.audio.onerror = null; } catch (_) {}
+      try { voice.audio.pause(); } catch (_) {}
+      try { voice.audio.src = ""; } catch (_) {}
+      voice.audio = null;
+    }
   }
   const sttSupported = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
   const ttsSupported = "speechSynthesis" in window;
@@ -926,13 +932,15 @@
       setCallStatus("Voice input not available here");
       return;
     }
-    els.callNote.classList.add("hidden");
+    els.callNote.textContent = "Hands-free \u2014 just talk, no need to hold anything. Tap the mic to mute.";
+    els.callNote.classList.remove("hidden");
     els.callMic.disabled = false;
+    voice.muted = false;
     startListening();
   }
 
   function startListening() {
-    if (!sttSupported || !voice.on || voice.listening || voice.speaking) return;
+    if (!sttSupported || !voice.on || voice.muted || voice.listening || voice.speaking) return;
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     const rec = new SR();
     voice.rec = rec;
@@ -950,7 +958,13 @@
       }
       els.callTranscript.textContent = finalText || interim;
     };
-    rec.onerror = () => {};
+    rec.onerror = (e) => {
+      const err = e && e.error;
+      if (err === "not-allowed" || err === "service-not-allowed") {
+        voice.muted = true;
+        setCallStatus("Microphone blocked \u2014 allow mic access, then tap the mic");
+      }
+    };
     rec.onend = () => {
       voice.listening = false;
       setCallMic(false);
@@ -959,8 +973,12 @@
       if (said && voice.on) {
         setCallStatus("Thinking\u2026");
         sendVoice(said);
+      } else if (voice.on && !voice.muted) {
+        // Hands-free: no speech this round, so quietly start listening again.
+        setCallStatus("Listening\u2026");
+        setTimeout(() => startListening(), 250);
       } else if (voice.on) {
-        setCallStatus("Tap the mic to talk");
+        setCallStatus("Mic off \u2014 tap to talk");
       }
     };
     try {
@@ -1055,6 +1073,7 @@
     voice.on = false;
     voice.listening = false;
     voice.speaking = false;
+    voice.muted = false;
     stopListening();
     stopSpeaking();
     setCallAvatar("");
@@ -1838,8 +1857,18 @@
   els.voiceBtn.addEventListener("click", startCall);
   els.callHangup.addEventListener("click", hangUp);
   els.callMic.addEventListener("click", () => {
-    if (voice.listening) stopListening();
-    else { stopSpeaking(); voice.speaking = false; startListening(); }
+    voice.muted = !voice.muted;
+    if (voice.muted) {
+      stopListening();
+      stopSpeaking();
+      voice.speaking = false;
+      setCallMic(false);
+      setCallAvatar("");
+      setCallStatus("Mic off \u2014 tap to talk");
+    } else {
+      setCallStatus("Listening\u2026");
+      startListening();
+    }
   });
   els.callLang.addEventListener("change", () => {
     voice.lang = els.callLang.value;
