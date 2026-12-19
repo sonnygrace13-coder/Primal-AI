@@ -128,6 +128,7 @@ function settings() {
     visionModel: env("MODEL_VISION") || "qwen/qwen3.6-27b",
     tavilyKey: env("TAVILY_API_KEY"),
     elevenKey: env("ELEVENLABS_API_KEY"),
+    browserbaseKey: env("BROWSERBASE_API_KEY"),
     ownerCode: env("OWNER_CODE"),
     ownerTitle: env("OWNER_TITLE") || "KING",
     supabaseUrl: env("SUPABASE_URL").replace(/\/+$/, ""),
@@ -216,6 +217,61 @@ async function tavilySearch(key, query, timeoutMs) {
     return parts.join("\n\n").slice(0, 6000) || "No results found.";
   } catch (_) {
     return "The web search timed out.";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Web search via Browserbase Search (same API key as Fetch).
+async function browserbaseSearch(key, query, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch("https://api.browserbase.com/v1/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-BB-API-Key": key },
+      body: JSON.stringify({ query: String(query || "").slice(0, 400), numResults: 6, mode: "fast" }),
+      signal: controller.signal
+    });
+    if (!res.ok) return "Web search is unavailable right now.";
+    const d = await res.json();
+    const results = Array.isArray(d.results) ? d.results : [];
+    if (!results.length) return "No results found.";
+    return results
+      .slice(0, 6)
+      .map((r, i) => (i + 1) + ". " + (r.title || "") + " (" + (r.url || "") + ")\n" + String(r.description || r.content || "").slice(0, 400))
+      .join("\n\n")
+      .slice(0, 6000);
+  } catch (_) {
+    return "The web search timed out.";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Read a specific web page via Browserbase Fetch (returns markdown).
+async function browserbaseFetch(key, url, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const target = String(url || "").trim();
+    if (!/^https?:\/\//i.test(target)) return "That doesn't look like a valid web link (it should start with http).";
+    const res = await fetch("https://api.browserbase.com/v1/fetch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-BB-API-Key": key },
+      body: JSON.stringify({ url: target.slice(0, 2000), format: "markdown" }),
+      signal: controller.signal
+    });
+    if (!res.ok) {
+      if (res.status === 429) return "That page couldn't be read right now (too busy). Try again in a moment.";
+      return "That page couldn't be read.";
+    }
+    const d = await res.json();
+    const content = typeof d.content === "string" ? d.content : "";
+    if (!content.trim()) return "That page had no readable text (it may be a PDF, an image, or need a login).";
+    return ("Here is the content of " + target + ":\n\n" + content).slice(0, 12000);
+  } catch (_) {
+    return "Reading that page timed out.";
   } finally {
     clearTimeout(timer);
   }
@@ -415,7 +471,8 @@ export default async function handler(req, res) {
       supabaseKey: accountsOn ? s.supabasePublicKey : "",
       providers: s.providers,
       vision: Boolean(s.groqKey),
-      webSearch: Boolean(s.groqKey && s.tavilyKey),
+      webSearch: Boolean(s.groqKey && (s.tavilyKey || s.browserbaseKey)),
+      readUrl: Boolean(s.groqKey && s.browserbaseKey),
       tts: Boolean(s.elevenKey),
       models: models().map((m) => ({ id: m.id, name: m.name, tagline: m.tagline, minPlan: m.minPlan })),
       plans: {
@@ -588,7 +645,8 @@ export default async function handler(req, res) {
     return sendJson(res, status, { ...payload, usage: usage ? usagePayload(usage) : null });
   }
 
-  const webSearchOn = Boolean(s.tavilyKey) && !hasImage; // images use the vision model, no tools there
+  const webSearchOn = Boolean(s.tavilyKey || s.browserbaseKey) && !hasImage; // images use the vision model, no tools there
+  const readUrlOn = Boolean(s.browserbaseKey) && !hasImage;
   const searchTool = {
     type: "function",
     function: {
@@ -620,10 +678,24 @@ export default async function handler(req, res) {
       }
     }
   };
+  const readUrlTool = {
+    type: "function",
+    function: {
+      name: "read_url",
+      description:
+        "Open one specific web page and read its full text. Use this whenever the user gives you a link (URL), or when a web_search result looks worth reading in full.",
+      parameters: {
+        type: "object",
+        properties: { url: { type: "string", description: "The full URL to open, starting with http or https" } },
+        required: ["url"]
+      }
+    }
+  };
   const toolList = [];
   if (!hasImage) {
     if (isOwner) toolList.push(appearanceTool); // only the owner can tell Primal AI to restyle the app
     if (webSearchOn) toolList.push(searchTool);
+    if (readUrlOn) toolList.push(readUrlTool);
   }
   const tools = toolList.length ? toolList : null;
 
@@ -693,7 +765,11 @@ export default async function handler(req, res) {
         try { args = JSON.parse((tc.function && tc.function.arguments) || "{}") || {}; } catch { args = {}; }
         let result = "Done.";
         if (name === "web_search") {
-          result = args.query ? await tavilySearch(s.tavilyKey, args.query, 15000) : "No search was performed.";
+          result = args.query
+            ? (s.browserbaseKey ? await browserbaseSearch(s.browserbaseKey, args.query, 15000) : await tavilySearch(s.tavilyKey, args.query, 15000))
+            : "No search was performed.";
+        } else if (name === "read_url") {
+          result = args.url && s.browserbaseKey ? await browserbaseFetch(s.browserbaseKey, args.url, 20000) : "No URL was provided.";
         } else if (name === "set_appearance") {
           const applied = {};
           if (THEME_SET.indexOf(args.theme) >= 0) applied.theme = args.theme;

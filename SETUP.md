@@ -164,7 +164,8 @@ and `SUPABASE_SERVICE_ROLE_KEY` instead of the publishable and secret ones.
 | `MODEL_PLUS` | `openai/gpt-oss-120b` | AI model behind the Pro mode |
 | `MODEL_ULTRA` | `openai/gpt-oss-120b` | AI model behind Ultra (change to a premium model if your Groq plan has one) |
 | `MODEL_VISION` | `qwen/qwen3.6-27b` | Model used to read uploaded images |
-| `TAVILY_API_KEY` | (none) | Turns on web search. Get a free key at tavily.com |
+| `TAVILY_API_KEY` | (none) | Turns on web search (option A). Get a free key at tavily.com |
+| `BROWSERBASE_API_KEY` | (none) | Turns on web search AND reading links (option B). Key from browserbase.com |
 | `ELEVENLABS_API_KEY` | (none) | Turns on the realistic voice. Free key at elevenlabs.io |
 | `ELEVENLABS_VOICE_ID` | (Rachel) | Optional: default realistic voice for everyone |
 | `ELEVENLABS_MODEL` | `eleven_turbo_v2_5` | Optional: use `eleven_multilingual_v2` for top quality |
@@ -246,14 +247,24 @@ No setup needed — it's built in, and each person's choice is saved on their de
 
 Regular users can't ask the AI to restyle it, but they can still use the **Settings** panel to change *their own* screen. Either way, every change is saved only on that person's own device — nobody can change the look for everyone, and no one can change your view.
 
-## Web search (optional)
+## Web search & reading links (optional)
 
-By default Primal AI answers from what it knows. If you add a search key, it can look things up on the web (news, prices, latest versions) and use that in its answers.
+By default Primal AI answers from what it knows. Add one key and it can **search the web** (news, prices, latest versions) and **open links you paste** and read the page. It does this on its own when a question needs it.
 
-1. Go to **tavily.com**, make an account, and copy your API key (starts with `tvly-`). It has a free tier.
+Pick **one** of these:
+
+**Option A — Browserbase (recommended: does both search AND reading links)**
+1. Go to **browserbase.com**, make a free account.
+2. Open **Settings → API Keys** and copy your key (starts with `bb_live_`).
+3. In Vercel, add `BROWSERBASE_API_KEY` with that key, and redeploy.
+
+Now Primal AI can both search the web and read any link you paste. For the owner, these show up in the owner guide screen.
+
+**Option B — Tavily (search only)**
+1. Go to **tavily.com**, copy your API key (starts with `tvly-`). Free tier.
 2. In Vercel, add `TAVILY_API_KEY` with that key, and redeploy.
 
-That's it — Primal AI will search the web on its own when a question needs current info. Leave the key out and web search just stays off. (Note: searches use Tavily credits, and image reading doesn't use web search.)
+Notes: if you add the Browserbase key, it's used for search (so you don't need Tavily too). Both have free tiers, but searches and page-reads use credits once you pass the free amount. Image reading doesn't use web search. Reading a link works on normal web pages, not PDFs or pages that need a login.
 
 ## Part 6: Try it
 

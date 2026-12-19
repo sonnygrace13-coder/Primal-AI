@@ -39,6 +39,7 @@
     ownerModal: $("#ownerModal"),
     ownerGuideBtn: $("#ownerGuideBtn"),
     ownerGuideSearch: $("#ownerGuideSearch"),
+    ownerGuideRead: $("#ownerGuideRead"),
     toast: $("#toast"),
     usagePill: $("#usagePill"),
     accountBox: $("#accountBox"),
@@ -1619,6 +1620,10 @@
     if (els.ownerGuideSearch) {
       const hasSearch = Boolean(account.config && account.config.webSearch);
       els.ownerGuideSearch.classList.toggle("hidden", !hasSearch);
+    }
+    if (els.ownerGuideRead) {
+      const hasRead = Boolean(account.config && account.config.readUrl);
+      els.ownerGuideRead.classList.toggle("hidden", !hasRead);
     }
     closeModals();
     closeSidebar();
