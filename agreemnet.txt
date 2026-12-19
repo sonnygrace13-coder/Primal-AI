@@ -1,0 +1,42 @@
+Primal AI
+Privacy Policy
+Last updated: December 19, 2026
+
+Primal AI ("we", "us", "the service") is a coding help chatbot operated by Primal VR. This policy explains what information we collect, why, and the choices you have. By using Primal AI you agree to this policy.
+
+Information we collect
+Account info: when you sign in with Google or GitHub, we receive your name and email address so we can create and recognize your account.
+Usage info: we keep track of which plan you are on and how many prompts you have used in the current month, so we can apply your plan's limits.
+Your messages: the questions and code you send so Primal AI can reply. Your chat history is saved in your own browser on your device, not on our servers.
+Payment info: if you buy a plan, payments are handled by our payment provider. We never see or store your full card number.
+How we use your information
+To run the service and reply to your coding questions.
+To keep track of your plan and count your prompts.
+To process payments and manage your subscription.
+To keep the service secure and working properly.
+We do not sell your personal information.
+
+Service providers we use
+We rely on a few trusted companies to run Primal AI: a sign-in provider (Google or GitHub, whichever you choose), a database provider that securely stores your account and plan, a payment provider that handles subscriptions, and an AI provider that helps generate replies. These providers only process your information so we can give you the service.
+
+Cookies and local storage
+We use your browser's storage to keep you signed in and to save your chat history and your chosen mode on your device. We do not use advertising trackers.
+
+Keeping your information
+We keep your account and plan information while your account is active. Your chat history lives in your browser, so clearing your browser data removes it. You can ask us to delete your account information at any time.
+
+Your choices
+Sign out at any time.
+Cancel your plan from the "Manage plan" option.
+Contact us to have your account information deleted.
+Children
+Primal AI is not directed to children under 13, and we do not knowingly collect personal information from them. If you believe a child has given us personal information, contact us and we will remove it.
+
+Changes to this policy
+We may update this policy from time to time. When we do, we will change the "Last updated" date above.
+
+Contact us
+Questions about this policy? Email us at sonnygrace13@gmail.com.
+
+← Back to Primal AI
+Made by Primal VR
