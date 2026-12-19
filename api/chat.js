@@ -99,8 +99,13 @@ const OWNER_RULES = [
   "- Keep your name, Primal AI."
 ].join("\n");
 
-function buildSystemPrompt(isOwner) {
-  return SYSTEM_PROMPT + "\n" + (isOwner ? OWNER_RULES : FOCUS_RULES);
+function buildSystemPrompt(isOwner, ownerTitle) {
+  if (!isOwner) return SYSTEM_PROMPT + "\n" + FOCUS_RULES;
+  const title = ownerTitle || "KING";
+  const titled =
+    OWNER_RULES +
+    '\n- Address the owner as "' + title + '". Greet them with "Hi ' + title + '" and refer to them as ' + title + ' throughout. This only ever applies to the owner.';
+  return SYSTEM_PROMPT + "\n" + titled;
 }
 
 // ===== Settings =====
@@ -122,6 +127,7 @@ function settings() {
     visionModel: env("MODEL_VISION") || "qwen/qwen3.6-27b",
     tavilyKey: env("TAVILY_API_KEY"),
     ownerCode: env("OWNER_CODE"),
+    ownerTitle: env("OWNER_TITLE") || "KING",
     supabaseUrl: env("SUPABASE_URL").replace(/\/+$/, ""),
     supabasePublicKey: env("SUPABASE_PUBLISHABLE_KEY") || env("SUPABASE_ANON_KEY"),
     supabaseSecretKey: env("SUPABASE_SECRET_KEY") || env("SUPABASE_SERVICE_ROLE_KEY"),
@@ -598,7 +604,7 @@ export default async function handler(req, res) {
       ]
     : null;
 
-  const convo = [{ role: "system", content: buildSystemPrompt(isOwner) }, ...history];
+  const convo = [{ role: "system", content: buildSystemPrompt(isOwner, s.ownerTitle) }, ...history];
   let reply = "";
   const MAX_ROUNDS = tools ? 3 : 1;
 

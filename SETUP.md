@@ -165,6 +165,7 @@ and `SUPABASE_SERVICE_ROLE_KEY` instead of the publishable and secret ones.
 | `MODEL_ULTRA` | `moonshotai/kimi-k2-instruct-0905` | AI model behind Ultra |
 | `MODEL_VISION` | `qwen/qwen3.6-27b` | Model used to read uploaded images |
 | `TAVILY_API_KEY` | (none) | Turns on web search. Get a free key at tavily.com |
+| `OWNER_TITLE` | `KING` | What Primal AI calls you in owner mode |
 
 If you change a price in Stripe, change the label here too.
 
@@ -200,6 +201,10 @@ There's a microphone button in the chat box. Tapping it opens a call screen wher
 - The language defaults to the visitor's device language, and there are pickers for language and voice.
 - It works best in **Chrome and Edge**. Firefox can't do voice input (typing still works, and replies can be read aloud). On iPhone, support varies by iOS version.
 - The available voices and languages come from each person's own device, so the list differs from phone to phone.
+
+You can also change the spoken voice by typing in the chat box: **/voice list** shows the voices on your device, and **/voice NAME** (for example `/voice Samantha`) switches to it. Your choice is saved.
+
+When you're in owner mode, Primal AI greets and addresses you as **KING**. To change that word, set `OWNER_TITLE` in Vercel.
 
 ## Settings, themes & dark mode
 

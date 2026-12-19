@@ -40,6 +40,7 @@
     accountBox: $("#accountBox"),
     welcomeSignin: $("#welcomeSignin"),
     welcomeSigninText: $("#welcomeSigninText"),
+    welcomeGreeting: $("#welcomeGreeting"),
     signinModal: $("#signinModal"),
     signinSub: $("#signinSub"),
     plansModal: $("#plansModal"),
@@ -646,6 +647,11 @@
       else localStorage.removeItem(CONFIG.ownerKey);
     } catch (_) { /* storage not available */ }
     els.ownerBadge.classList.toggle("hidden", !ownerCode);
+    if (els.welcomeGreeting) {
+      els.welcomeGreeting.innerHTML = ownerCode
+        ? 'Hi, <span>KING</span> \uD83D\uDC51'
+        : 'Hi, I\'m <span>Primal AI</span> \uD83D\uDC4B';
+    }
     renderAccount();
   }
 
@@ -768,7 +774,7 @@
   const ACCENT_CLASSES = ["accent-purple", "accent-green", "accent-pink", "accent-orange", "accent-teal"];
 
   function loadSettings() {
-    const base = { theme: "cream", accent: "blue", textSize: "md", voiceRate: 1, naturalVoice: true };
+    const base = { theme: "cream", accent: "blue", textSize: "md", voiceRate: 1, naturalVoice: true, voiceName: "" };
     try {
       return Object.assign(base, JSON.parse(localStorage.getItem(CONFIG.settingsKey) || "{}"));
     } catch (_) {
@@ -873,6 +879,7 @@
     els.callVoice.innerHTML = list
       .map((v) => '<option value="' + escapeHtml(v.name) + '">' + escapeHtml(v.name) + (v.lang ? " (" + v.lang + ")" : "") + "</option>")
       .join("");
+    if (settings.voiceName && list.some((v) => v.name === settings.voiceName)) voice.voiceName = settings.voiceName;
     if (!list.some((v) => v.name === voice.voiceName)) voice.voiceName = list[0].name;
     els.callVoice.value = voice.voiceName;
   }
@@ -1475,11 +1482,37 @@
     } catch (_) { /* ignore */ }
   }
 
+  // "/voice NAME" changes the spoken voice; "/voice list" shows what's available.
+  function handleVoiceCommand(text) {
+    const arg = text.replace(/^\/voice\b/i, "").trim();
+    els.input.value = "";
+    autoGrow();
+    updateSendState();
+    if (!ttsSupported) { toast("Voice isn't supported in this browser.", "bad"); return; }
+    let list = (voice.voices && voice.voices.length ? voice.voices : (window.speechSynthesis.getVoices() || []));
+    if (!list.length) { toast("No voices loaded yet \u2014 open the voice call once, then try again."); return; }
+    if (!arg || /^list$/i.test(arg)) {
+      toast("Voices on this device: " + list.slice(0, 12).map((v) => v.name).join(", "));
+      return;
+    }
+    const match = list.find((v) => v.name.toLowerCase().indexOf(arg.toLowerCase()) >= 0);
+    if (!match) { toast('No voice matching "' + arg + '" here. Type /voice list to see options.', "bad"); return; }
+    voice.voiceName = match.name;
+    voice.lang = match.lang || voice.lang;
+    settings.voiceName = match.name;
+    saveSettings();
+    toast("Voice set to " + match.name + ".", "good");
+  }
+
   // ===== Sending messages =====
   function send(rawText) {
     const text = String(rawText || "").trim();
     if (/^\/owner\b/i.test(text)) {
       handleOwnerCommand(text);
+      return;
+    }
+    if (/^\/voice\b/i.test(text)) {
+      handleVoiceCommand(text);
       return;
     }
     if (busy) return;
@@ -1743,7 +1776,7 @@
     populateVoiceSelect();
     if (voice.listening) { stopListening(); }
   });
-  els.callVoice.addEventListener("change", () => { voice.voiceName = els.callVoice.value; });
+  els.callVoice.addEventListener("change", () => { voice.voiceName = els.callVoice.value; settings.voiceName = voice.voiceName; saveSettings(); });
   if (ttsSupported && typeof window.speechSynthesis.addEventListener === "function") {
     window.speechSynthesis.addEventListener("voiceschanged", loadVoiceList);
   } else if (ttsSupported) {
@@ -1827,6 +1860,7 @@
     fillStaticAvatars();
     setOwner(ownerCode);
     voice.lang = pickDefaultLang();
+    voice.voiceName = settings.voiceName || "";
     loadVoiceList();
     restoreDraft();
     loadAccounts().then(handleReturnFromCheckout);
