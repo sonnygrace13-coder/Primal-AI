@@ -188,13 +188,21 @@ A locked mode shows a padlock with the plan it needs. Clicking it opens the plan
 
 **To rename a mode or swap its AI**, add the matching `MODEL_*` variable in Vercel (see the table above) and redeploy. No code change needed. To see which AI models your Groq account can use, open console.groq.com and check the Models page, or your key may need a paid Groq plan for the busier ones.
 
-## Images
+## Images and files
 
-There's a paperclip button in the chat box. People can attach a screenshot (like a code error) and Primal AI reads it and replies. It works for everyone, including free users and the owner. Each image uses a bit more of your Groq quota.
+The paperclip button in the chat box attaches **photos and files**. There are three ways to add them:
 
-- Reading an image uses a vision model (`qwen/qwen3.6-27b` by default). If your Groq account can't use it, change `MODEL_VISION` in Vercel to a vision model your account allows.
-- Images are sent for that one message and shown in the chat, but they are not saved in the browser history (they're large), so reopening an old chat shows a small "image" note instead.
-- This is image **reading**, not image **drawing**. Making the AI create pictures needs a separate paid image service.
+- **Click the paperclip** and pick a photo or file.
+- **Drag and drop** photos or files anywhere onto the chat — a "Drop to attach" box appears.
+- **Paste** — copy an image (or a file) and paste it right into the message box.
+
+What Primal AI does with each:
+
+- **Photos / screenshots** (like a code error): it *reads* the image and replies. Reading an image uses a vision model (`qwen/qwen3.6-27b` by default). If your Groq account can't use it, change `MODEL_VISION` in Vercel to a vision model your account allows. Images are shown in the chat but not saved in the browser history (they're large), so reopening an old chat shows a small "image" note.
+- **Text and code files** (`.js`, `.py`, `.html`, `.txt`, `.json`, and many more): the file's contents are sent to Primal AI so it can read and debug your code. You can attach up to 5 files at a time; very long files are trimmed to keep things fast.
+- **Other file types** (like `.pdf` or `.docx`): not supported yet — it'll say so. For a PDF, a screenshot of the page works.
+
+This is image **reading**, not image **drawing**. Making the AI create pictures needs a separate paid image service.
 
 ## Voice chat
 
@@ -227,11 +235,14 @@ When you're in owner mode, Primal AI greets and addresses you as **KING**. To ch
 
 There's a gear icon at the top. It opens Settings, where anyone can pick:
 
-- **Appearance:** Cream, Light, Dark, Aurora, Ocean, or Sunset (the last three have a soft glowing background).
+- **Appearance (background):** Cream, Light, Dark, Aurora, Ocean, or Sunset (the last three have a soft glowing background).
 - **Accent color:** blue, purple, green, pink, orange, or teal.
+- **Font:** Default, System, Rounded, Serif, Mono, or Playful.
 - **Text size** and **voice** options.
 
 No setup needed — it's built in, and each person's choice is saved on their device.
+
+**You can also just tell Primal AI to change the look.** Type or say things like "change the background to dark", "make it purple", "use a rounded font", or "bigger text" — and it changes the whole app for you. (It can change the background, colors, font, and text size. It can't rearrange or move pieces of the layout around.)
 
 ## Web search (optional)
 

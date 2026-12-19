@@ -96,6 +96,18 @@
 
     body.text-sm { font-size: 14px; }
     body.text-lg { font-size: 16.5px; }
+    /* Global font options (AI- or user-selectable) */
+    body.font-system  { --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    body.font-serif   { --font: Georgia, Cambria, "Times New Roman", serif; }
+    body.font-mono    { --font: var(--mono); }
+    body.font-rounded { --font: "Nunito", "Segoe UI", system-ui, sans-serif; }
+    body.font-playful { --font: "Fredoka", "Comic Sans MS", system-ui, sans-serif; }
+    .font-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .font-opt {
+      padding: 7px 13px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); font-size: 0.9rem; cursor: pointer;
+    }
+    .font-opt.active { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-ring); }
 
     /* ===== Settings panel ===== */
     .set-section { margin-bottom: 18px; }
@@ -576,6 +588,32 @@
     .msg.user .msg-images { justify-content: flex-end; }
     .msg-images img { max-width: 190px; max-height: 190px; border-radius: 12px; border: 1px solid var(--border); display: block; }
     .msg-img-note { font-size: 0.8rem; color: var(--muted); font-style: italic; margin-bottom: 4px; }
+    /* File (non-image) chips in the composer */
+    .file-chip {
+      position: relative; display: flex; align-items: center; gap: 8px; max-width: 220px;
+      padding: 8px 26px 8px 10px; border-radius: 10px; background: var(--primary-ring);
+      border: 1px solid var(--border); box-shadow: var(--shadow); font-size: 0.82rem; color: var(--text);
+    }
+    .file-chip i { color: var(--primary); flex-shrink: 0; }
+    .file-chip .fname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .file-chip .rm {
+      position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; border-radius: 50%;
+      background: rgba(20, 24, 38, 0.72); color: #fff; display: grid; place-items: center; font-size: 0.6rem;
+    }
+    .file-chip .rm:hover { background: var(--danger); }
+    /* File chips shown inside a sent message */
+    .msg-files { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .msg.user .msg-files { justify-content: flex-end; }
+    .msg-file { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 10px;
+      background: rgba(255,255,255,0.14); border: 1px solid var(--border); font-size: 0.8rem; }
+    /* Drag-and-drop hint over the chat area */
+    .drop-hint {
+      position: absolute; inset: 12px; z-index: 40; border-radius: 18px;
+      border: 2px dashed var(--primary); background: color-mix(in srgb, var(--primary) 12%, transparent);
+      display: none; place-items: center; pointer-events: none;
+      font-weight: 700; color: var(--primary); font-size: 1.1rem;
+    }
+    .main.dragging .drop-hint { display: grid; }
 
     /* ===== Voice call ===== */
     .mic-btn {
@@ -689,6 +727,7 @@
         </button>
       </header>
 
+      <div class="drop-hint" id="dropHint"><span><i class="fa-solid fa-paperclip"></i> Drop photos or files to attach</span></div>
       <section class="chat" id="chat">
         <!-- Welcome screen -->
         <div class="welcome" id="welcome">
@@ -732,8 +771,8 @@
         </div>
         <div class="img-previews hidden" id="imgPreviews"></div>
         <form class="composer" id="composer">
-          <button class="attach-btn" id="attachBtn" type="button" aria-label="Add image" title="Add image"><i class="fa-solid fa-paperclip"></i></button>
-          <input type="file" id="fileInput" accept="image/*" multiple hidden />
+          <button class="attach-btn" id="attachBtn" type="button" aria-label="Add a photo or file" title="Add a photo or file"><i class="fa-solid fa-paperclip"></i></button>
+          <input type="file" id="fileInput" accept="image/*,text/*,.txt,.md,.markdown,.js,.mjs,.cjs,.jsx,.ts,.tsx,.json,.css,.scss,.less,.html,.htm,.xml,.yml,.yaml,.csv,.tsv,.py,.rb,.php,.java,.c,.h,.cpp,.cc,.hpp,.cs,.go,.rs,.swift,.kt,.kts,.sh,.bash,.zsh,.bat,.ps1,.sql,.ini,.cfg,.conf,.env,.toml,.log,.gradle,.dart,.lua,.r,.pl,.vue,.svelte" multiple hidden />
           <button class="mic-btn" id="voiceBtn" type="button" aria-label="Voice chat" title="Talk to Primal AI"><i class="fa-solid fa-microphone"></i></button>
           <textarea id="input" rows="1" placeholder="Ask Primal AI about your code..." aria-label="Message Primal AI"></textarea>
           <button class="send-btn" id="sendBtn" type="submit" aria-label="Send message" disabled>
@@ -768,6 +807,10 @@
           <button type="button" data-size="md">Normal</button>
           <button type="button" data-size="lg">Large</button>
         </div>
+      </div>
+      <div class="set-section">
+        <div class="set-label">Font</div>
+        <div class="font-row" id="fontRow"></div>
       </div>
       <div class="set-section">
         <div class="set-label">Voice</div>

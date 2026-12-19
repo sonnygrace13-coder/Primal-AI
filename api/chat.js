@@ -607,13 +607,14 @@ export default async function handler(req, res) {
     function: {
       name: "set_appearance",
       description:
-        "Change how the app looks when the user asks (for example 'change the background to dark', 'make it purple', 'bigger text'). Only include the fields the user wants changed.",
+        "Change how the app looks when the user asks (for example 'change the background to dark', 'make it purple', 'bigger text', 'use a rounded font'). Only include the fields the user wants changed.",
       parameters: {
         type: "object",
         properties: {
           theme: { type: "string", enum: ["cream", "light", "dark", "aurora", "ocean", "sunset"], description: "Background / theme" },
           accent: { type: "string", enum: ["blue", "purple", "green", "pink", "orange", "teal"], description: "Accent color" },
-          textSize: { type: "string", enum: ["sm", "md", "lg"], description: "Text size (sm=small, md=normal, lg=large)" }
+          textSize: { type: "string", enum: ["sm", "md", "lg"], description: "Text size (sm=small, md=normal, lg=large)" },
+          font: { type: "string", enum: ["default", "system", "rounded", "serif", "mono", "playful"], description: "App font (default=Inter, rounded, serif, mono=code font, playful)" }
         },
         required: []
       }
@@ -624,6 +625,7 @@ export default async function handler(req, res) {
   const THEME_SET = ["cream", "light", "dark", "aurora", "ocean", "sunset"];
   const ACCENT_SET = ["blue", "purple", "green", "pink", "orange", "teal"];
   const SIZE_SET = ["sm", "md", "lg"];
+  const FONT_SET = ["default", "system", "rounded", "serif", "mono", "playful"];
   const actions = [];
 
   const convo = [{ role: "system", content: buildSystemPrompt(isOwner, s.ownerTitle) }, ...history];
@@ -692,6 +694,7 @@ export default async function handler(req, res) {
           if (THEME_SET.indexOf(args.theme) >= 0) applied.theme = args.theme;
           if (ACCENT_SET.indexOf(args.accent) >= 0) applied.accent = args.accent;
           if (SIZE_SET.indexOf(args.textSize) >= 0) applied.textSize = args.textSize;
+          if (FONT_SET.indexOf(args.font) >= 0) applied.font = args.font;
           if (Object.keys(applied).length) {
             actions.push({ type: "appearance", ...applied });
             result = "Appearance updated: " + JSON.stringify(applied);

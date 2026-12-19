@@ -58,6 +58,7 @@
     themeGrid: $("#themeGrid"),
     accentRow: $("#accentRow"),
     textSizeSeg: $("#textSizeSeg"),
+    fontRow: $("#fontRow"),
     naturalVoice: $("#naturalVoice"),
     voiceRate: $("#voiceRate"),
     clearChats: $("#clearChats"),
@@ -87,6 +88,17 @@
   let toastTimer = null;
   let selectedModel = "";
   let pendingImages = []; // images attached but not sent yet (data URLs)
+  let pendingFiles = []; // text/code files attached but not sent yet ({name, text})
+  const MAX_FILES = 5;
+  const MAX_FILE_CHARS = 100000; // ~100 KB of text per file
+  const TEXT_EXTS = ["txt","text","md","markdown","js","mjs","cjs","jsx","ts","tsx","json","css","scss","less","html","htm","xml","yml","yaml","csv","tsv","py","rb","php","java","c","h","cpp","cc","hpp","cs","go","rs","swift","kt","kts","sh","bash","zsh","bat","ps1","sql","ini","cfg","conf","env","toml","log","gradle","dart","lua","r","pl","vue","svelte","gitignore","dockerfile","makefile"];
+  function fileExt(name) { const m = /\.([a-z0-9]+)$/i.exec(name || ""); return m ? m[1].toLowerCase() : ""; }
+  function isTextFile(f) {
+    const t = (f.type || "").toLowerCase();
+    if (t.startsWith("text/")) return true;
+    if (/(json|xml|javascript|ecmascript|x-sh|yaml|csv)/.test(t)) return true;
+    return TEXT_EXTS.indexOf(fileExt(f.name)) >= 0;
+  }
   const MAX_IMG_DIM = 1024;
   const settings = loadSettings();
   try { selectedModel = localStorage.getItem(CONFIG.modelKey) || ""; } catch (_) { selectedModel = ""; }
@@ -191,11 +203,15 @@
     return chats.map((c) => ({
       ...c,
       messages: c.messages.map((m) => {
-        if (m.images && m.images.length) {
-          const { images, ...rest } = m;
-          return { ...rest, hadImage: true };
+        let out = m;
+        if (out.images && out.images.length) {
+          const { images, ...rest } = out;
+          out = { ...rest, hadImage: true };
         }
-        return m;
+        if (out.files && out.files.length) {
+          out = { ...out, files: out.files.map((f) => ({ name: f.name })) };
+        }
+        return out;
       })
     }));
   }
@@ -430,6 +446,19 @@
       note.textContent = "\uD83D\uDCF7 image";
       bubble.appendChild(note);
     }
+    const files = message.files || [];
+    if (files.length) {
+      const fwrap = document.createElement("div");
+      fwrap.className = "msg-files";
+      files.forEach((f) => {
+        const chip = document.createElement("span");
+        chip.className = "msg-file";
+        chip.innerHTML = '<i class="fa-solid fa-file-lines"></i> ';
+        chip.appendChild(document.createTextNode(f.name || "file"));
+        fwrap.appendChild(chip);
+      });
+      bubble.appendChild(fwrap);
+    }
     const txt = document.createElement("span");
     txt.textContent = message.content || "";
     bubble.appendChild(txt);
@@ -597,7 +626,7 @@
   }
 
   function updateSendState() {
-    els.sendBtn.disabled = busy || (!els.input.value.trim() && !pendingImages.length);
+    els.sendBtn.disabled = busy || (!els.input.value.trim() && !pendingImages.length && !pendingFiles.length);
   }
 
   function autoGrow() {
@@ -725,15 +754,21 @@
 
   async function addFiles(files) {
     for (const f of Array.from(files || [])) {
-      if (pendingImages.length >= 4) {
-        toast("You can attach up to 4 images at a time.");
-        break;
-      }
-      if (!f.type || !f.type.startsWith("image/")) continue;
-      try {
-        pendingImages.push(await downscaleImage(f));
-      } catch (_) {
-        toast("Couldn't read that image.", "bad");
+      if (f.type && f.type.startsWith("image/")) {
+        if (pendingImages.length >= 4) { toast("You can attach up to 4 images at a time."); continue; }
+        try { pendingImages.push(await downscaleImage(f)); }
+        catch (_) { toast("Couldn't read that image.", "bad"); }
+      } else if (isTextFile(f)) {
+        if (pendingFiles.length >= MAX_FILES) { toast("You can attach up to " + MAX_FILES + " files at a time."); continue; }
+        try {
+          let text = await f.text();
+          let truncated = false;
+          if (text.length > MAX_FILE_CHARS) { text = text.slice(0, MAX_FILE_CHARS); truncated = true; }
+          pendingFiles.push({ name: f.name || "file.txt", text: text });
+          if (truncated) toast('"' + (f.name || "file") + '" was long, so only the first part was attached.');
+        } catch (_) { toast("Couldn't read that file.", "bad"); }
+      } else {
+        toast("Can't read that file type yet. Try an image, text, or code file.", "bad");
       }
     }
     renderImgPreviews();
@@ -741,19 +776,28 @@
   }
 
   function renderImgPreviews() {
-    if (!pendingImages.length) {
+    if (!pendingImages.length && !pendingFiles.length) {
       els.imgPreviews.classList.add("hidden");
       els.imgPreviews.innerHTML = "";
       return;
     }
     els.imgPreviews.classList.remove("hidden");
-    els.imgPreviews.innerHTML = pendingImages
+    const imgHtml = pendingImages
       .map(
         (src, i) =>
           '<div class="img-chip"><img src="' + src + '" alt="attached image">' +
           '<button type="button" class="rm" data-rm="' + i + '" aria-label="Remove image"><i class="fa-solid fa-xmark"></i></button></div>'
       )
       .join("");
+    const fileHtml = pendingFiles
+      .map(
+        (f, i) =>
+          '<div class="file-chip"><i class="fa-solid fa-file-lines"></i>' +
+          '<span class="fname">' + escapeHtml(f.name) + '</span>' +
+          '<button type="button" class="rm" data-rmf="' + i + '" aria-label="Remove file"><i class="fa-solid fa-xmark"></i></button></div>'
+      )
+      .join("");
+    els.imgPreviews.innerHTML = imgHtml + fileHtml;
   }
 
   // ===== Settings (themes, accent, text size, voice) =====
@@ -772,9 +816,33 @@
   const FX_THEMES = ["aurora", "ocean", "sunset"];
   const THEME_CLASSES = ["theme-light", "theme-dark", "theme-aurora", "theme-ocean", "theme-sunset", "fx"];
   const ACCENT_CLASSES = ["accent-purple", "accent-green", "accent-pink", "accent-orange", "accent-teal"];
+  const FONTS = [
+    { id: "default", name: "Default", css: '"Inter", system-ui, sans-serif' },
+    { id: "system", name: "System", css: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif' },
+    { id: "rounded", name: "Rounded", css: '"Nunito", system-ui, sans-serif' },
+    { id: "serif", name: "Serif", css: 'Georgia, "Times New Roman", serif' },
+    { id: "mono", name: "Mono", css: 'ui-monospace, Consolas, monospace' },
+    { id: "playful", name: "Playful", css: '"Fredoka", "Comic Sans MS", system-ui, sans-serif' }
+  ];
+  const FONT_CLASSES = ["font-system", "font-rounded", "font-serif", "font-mono", "font-playful"];
+  // Load the Google webfonts for rounded/playful only when first used.
+  const loadedFonts = {};
+  const FONT_URLS = {
+    rounded: "https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap",
+    playful: "https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap"
+  };
+  function ensureFont(id) {
+    const url = FONT_URLS[id];
+    if (!url || loadedFonts[id]) return;
+    loadedFonts[id] = true;
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = url;
+    document.head.appendChild(link);
+  }
 
   function loadSettings() {
-    const base = { theme: "cream", accent: "blue", textSize: "md", voiceRate: 1, naturalVoice: true, voiceName: "", elevenVoice: "" };
+    const base = { theme: "cream", accent: "blue", textSize: "md", font: "default", voiceRate: 1, naturalVoice: true, voiceName: "", elevenVoice: "" };
     try {
       return Object.assign(base, JSON.parse(localStorage.getItem(CONFIG.settingsKey) || "{}"));
     } catch (_) {
@@ -794,6 +862,8 @@
     if (settings.accent && settings.accent !== "blue") b.classList.add("accent-" + settings.accent);
     if (settings.textSize === "sm") b.classList.add("text-sm");
     if (settings.textSize === "lg") b.classList.add("text-lg");
+    FONT_CLASSES.forEach((c) => b.classList.remove(c));
+    if (settings.font && settings.font !== "default") { b.classList.add("font-" + settings.font); ensureFont(settings.font); }
   }
 
   // Appearance changes the AI makes when you ask it to (e.g. "change the background to dark").
@@ -803,6 +873,7 @@
       if (a.theme) settings.theme = a.theme;
       if (a.accent) settings.accent = a.accent;
       if (a.textSize) settings.textSize = a.textSize;
+      if (a.font) settings.font = a.font;
       applySettings();
       saveSettings();
       if (!els.settingsModal.classList.contains("hidden")) renderSettings();
@@ -823,6 +894,12 @@
     els.textSizeSeg.querySelectorAll("[data-size]").forEach((btn) =>
       btn.classList.toggle("active", btn.getAttribute("data-size") === settings.textSize)
     );
+    els.fontRow.innerHTML = FONTS.map(
+      (f) =>
+        '<button type="button" class="font-opt' + ((settings.font || "default") === f.id ? " active" : "") +
+        '" data-font="' + f.id + '" style="font-family:' + f.css + '">' + escapeHtml(f.name) + "</button>"
+    ).join("");
+    FONTS.forEach((f) => { if (f.id !== "default") ensureFont(f.id); }); // so previews show their real font
     els.naturalVoice.checked = Boolean(settings.naturalVoice);
     els.voiceRate.value = settings.voiceRate;
   }
@@ -1605,7 +1682,8 @@
     }
     if (busy) return;
     const imgs = pendingImages.slice();
-    if (!text && !imgs.length) return;
+    const files = pendingFiles.slice();
+    if (!text && !imgs.length && !files.length) return;
 
     if (!canChat()) {
       openModal("signin");
@@ -1618,14 +1696,16 @@
     }
 
     if (!current) {
-      current = { id: uid(), title: makeTitle(text || "Image"), created: Date.now(), updated: Date.now(), messages: [] };
+      current = { id: uid(), title: makeTitle(text || (imgs.length ? "Image" : (files[0] && files[0].name) || "File")), created: Date.now(), updated: Date.now(), messages: [] };
       chats.unshift(current);
     }
     const msg = { role: "user", content: text, time: Date.now() };
     if (imgs.length) msg.images = imgs;
+    if (files.length) msg.files = files;
     current.messages.push(msg);
     current.updated = Date.now();
     pendingImages = [];
+    pendingFiles = [];
     renderImgPreviews();
     saveChats();
     renderChatList();
@@ -1672,10 +1752,20 @@
           (m) =>
             (m.role === "user" || m.role === "assistant") &&
             typeof m.content === "string" &&
-            (m.content.trim() || (m.images && m.images.length))
+            (m.content.trim() || (m.images && m.images.length) || (m.files && m.files.length))
         )
         .slice(-CONFIG.maxHistory)
-        .map((m) => (m.images && m.images.length ? { role: m.role, content: m.content, images: m.images } : { role: m.role, content: m.content }));
+        .map((m) => {
+          let content = m.content;
+          if (m.files && m.files.length) {
+            const blocks = m.files
+              .filter((f) => f && f.text)
+              .map((f) => "File: " + f.name + "\n```\n" + f.text + "\n```")
+              .join("\n\n");
+            if (blocks) content = (content ? content + "\n\n" : "") + blocks;
+          }
+          return (m.images && m.images.length) ? { role: m.role, content: content, images: m.images } : { role: m.role, content: content };
+        });
 
       const res = await fetch(CONFIG.apiUrl, {
         method: "POST",
@@ -1841,6 +1931,8 @@
     if (a) { settings.accent = a.getAttribute("data-accent"); applySettings(); saveSettings(); renderSettings(); return; }
     const sz = event.target.closest("[data-size]");
     if (sz) { settings.textSize = sz.getAttribute("data-size"); applySettings(); saveSettings(); renderSettings(); return; }
+    const fo = event.target.closest("[data-font]");
+    if (fo) { settings.font = fo.getAttribute("data-font"); applySettings(); saveSettings(); renderSettings(); return; }
   });
   els.naturalVoice.addEventListener("change", () => { settings.naturalVoice = els.naturalVoice.checked; saveSettings(); loadVoiceList(); });
   els.voiceRate.addEventListener("change", () => { settings.voiceRate = Number(els.voiceRate.value) || 1; saveSettings(); });
@@ -1888,6 +1980,11 @@
     event.target.value = "";
   });
   els.imgPreviews.addEventListener("click", (event) => {
+    const rmf = event.target.closest("[data-rmf]");
+    if (rmf) {
+      pendingFiles.splice(Number(rmf.getAttribute("data-rmf")), 1);
+      renderImgPreviews(); updateSendState(); return;
+    }
     const rm = event.target.closest("[data-rm]");
     if (!rm) return;
     pendingImages.splice(Number(rm.getAttribute("data-rm")), 1);
@@ -1898,12 +1995,28 @@
     const items = event.clipboardData && event.clipboardData.items;
     if (!items) return;
     const files = [];
-    for (const it of items) if (it.kind === "file" && it.type.startsWith("image/")) files.push(it.getAsFile());
+    for (const it of items) if (it.kind === "file") { const f = it.getAsFile(); if (f) files.push(f); }
     if (files.length) {
       event.preventDefault();
       addFiles(files);
     }
   });
+
+  // Drag and drop photos or files anywhere over the app.
+  (function setupDragDrop() {
+    const main = document.querySelector(".main");
+    if (!main) return;
+    let depth = 0;
+    const hasFiles = (e) => e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], "Files") >= 0;
+    window.addEventListener("dragenter", (e) => { if (!hasFiles(e)) return; e.preventDefault(); depth++; main.classList.add("dragging"); });
+    window.addEventListener("dragover", (e) => { if (!hasFiles(e)) return; e.preventDefault(); try { e.dataTransfer.dropEffect = "copy"; } catch (_) {} });
+    window.addEventListener("dragleave", (e) => { if (!hasFiles(e)) return; depth = Math.max(0, depth - 1); if (depth === 0) main.classList.remove("dragging"); });
+    window.addEventListener("drop", (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault(); depth = 0; main.classList.remove("dragging");
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+    });
+  })();
 
   els.modelBtn.addEventListener("click", (event) => {
     event.stopPropagation();
