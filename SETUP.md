@@ -163,6 +163,7 @@ and `SUPABASE_SERVICE_ROLE_KEY` instead of the publishable and secret ones.
 | `MODEL_SPEEDY` | `openai/gpt-oss-20b` | AI model behind Speedy |
 | `MODEL_PLUS` | `openai/gpt-oss-120b` | AI model behind the Pro mode |
 | `MODEL_ULTRA` | `moonshotai/kimi-k2-instruct-0905` | AI model behind Ultra |
+| `MODEL_VISION` | `qwen/qwen3.6-27b` | Model used to read uploaded images |
 
 If you change a price in Stripe, change the label here too.
 
@@ -181,6 +182,14 @@ Primal AI has a mode picker at the bottom-left of the chat, like Claude's model 
 A locked mode shows a padlock with the plan it needs. Clicking it opens the plans window. You (the owner) can use every mode for free with your owner code.
 
 **To rename a mode or swap its AI**, add the matching `MODEL_*` variable in Vercel (see the table above) and redeploy. No code change needed. To see which AI models your Groq account can use, open console.groq.com and check the Models page, or your key may need a paid Groq plan for the busier ones.
+
+## Images
+
+There's a paperclip button in the chat box. People can attach a screenshot (like a code error) and Primal AI reads it and replies. It works for everyone, including free users and the owner. Each image uses a bit more of your Groq quota.
+
+- Reading an image uses a vision model (`qwen/qwen3.6-27b` by default). If your Groq account can't use it, change `MODEL_VISION` in Vercel to a vision model your account allows.
+- Images are sent for that one message and shown in the chat, but they are not saved in the browser history (they're large), so reopening an old chat shows a small "image" note instead.
+- This is image **reading**, not image **drawing**. Making the AI create pictures needs a separate paid image service.
 
 ## Part 6: Try it
 

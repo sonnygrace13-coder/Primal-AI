@@ -47,7 +47,10 @@
     ownerNote: $("#ownerNote"),
     modelBtn: $("#modelBtn"),
     modelBtnName: $("#modelBtnName"),
-    modelMenu: $("#modelMenu")
+    modelMenu: $("#modelMenu"),
+    attachBtn: $("#attachBtn"),
+    fileInput: $("#fileInput"),
+    imgPreviews: $("#imgPreviews")
   };
 
   const PLAN_RANK = { free: 0, basic: 1, pro: 2, ultra: 3 };
@@ -63,6 +66,8 @@
   let ownerCode = "";      // saved owner code (checked by the server every time)
   let toastTimer = null;
   let selectedModel = "";
+  let pendingImages = []; // images attached but not sent yet (data URLs)
+  const MAX_IMG_DIM = 1024;
   try { selectedModel = localStorage.getItem(CONFIG.modelKey) || ""; } catch (_) { selectedModel = ""; }
   const account = {
     config: null,   // public settings from the server (GET /api/chat)
@@ -159,17 +164,34 @@
     }
   }
 
+  // Images (big base64) are kept in memory for this session but never written to
+  // localStorage, which would quickly fill up. Saved messages just note an image was there.
+  function slimChats() {
+    return chats.map((c) => ({
+      ...c,
+      messages: c.messages.map((m) => {
+        if (m.images && m.images.length) {
+          const { images, ...rest } = m;
+          return { ...rest, hadImage: true };
+        }
+        return m;
+      })
+    }));
+  }
+
   function saveChats() {
     chats.sort((a, b) => (b.updated || 0) - (a.updated || 0));
     if (chats.length > CONFIG.maxChats) chats.length = CONFIG.maxChats;
+    const slim = slimChats();
     for (let tries = 0; tries < 10; tries++) {
       try {
-        localStorage.setItem(CONFIG.storageKey, JSON.stringify(chats));
+        localStorage.setItem(CONFIG.storageKey, JSON.stringify(slim));
         localStorage.setItem(CONFIG.currentKey, current ? current.id : "");
         return;
       } catch (_) {
         // Storage full: drop the oldest chat and try again.
-        if (chats.length <= 1) return;
+        if (slim.length <= 1) return;
+        slim.pop();
         chats.pop();
       }
     }
@@ -365,14 +387,32 @@
   }
 
   // ===== Building messages =====
-  function userEl(text) {
+  function userEl(message) {
     const row = document.createElement("div");
     row.className = "msg user";
     const bubble = document.createElement("div");
     bubble.className = "bubble";
-    bubble.textContent = text;
-    row.appendChild(bubble);
-    return row;
+    const imgs = message.images || [];
+    if (imgs.length) {
+      const wrap = document.createElement("div");
+      wrap.className = "msg-images";
+      imgs.forEach((src) => {
+        const im = document.createElement("img");
+        im.src = src;
+        im.alt = "attached image";
+        wrap.appendChild(im);
+      });
+      bubble.appendChild(wrap);
+    } else if (message.hadImage) {
+      const note = document.createElement("div");
+      note.className = "msg-img-note";
+      note.textContent = "\uD83D\uDCF7 image";
+      bubble.appendChild(note);
+    }
+    const txt = document.createElement("span");
+    txt.textContent = message.content || "";
+    bubble.appendChild(txt);
+    return row.appendChild(bubble), row;
   }
 
   function feedbackButton(kind, active) {
@@ -484,7 +524,7 @@
     els.welcome.classList.toggle("hidden", list.length > 0);
 
     list.forEach((message, index) => {
-      els.messages.appendChild(message.role === "user" ? userEl(message.content) : aiEl(message, index));
+      els.messages.appendChild(message.role === "user" ? userEl(message) : aiEl(message, index));
     });
 
     if (current && pendingChat === current) {
@@ -536,7 +576,7 @@
   }
 
   function updateSendState() {
-    els.sendBtn.disabled = busy || !els.input.value.trim();
+    els.sendBtn.disabled = busy || (!els.input.value.trim() && !pendingImages.length);
   }
 
   function autoGrow() {
@@ -624,6 +664,70 @@
     } catch (_) {
       toast("Couldn't check the code. Please try again.", "bad");
     }
+  }
+
+  // ===== Images =====
+  // Shrinks a picked image so it is small enough to send fast.
+  function downscaleImage(file) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(url);
+        let w = img.width;
+        let h = img.height;
+        const scale = Math.min(1, MAX_IMG_DIM / Math.max(w, h || 1));
+        w = Math.max(1, Math.round(w * scale));
+        h = Math.max(1, Math.round(h * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+        try {
+          resolve(canvas.toDataURL("image/jpeg", 0.82));
+        } catch (err) {
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("bad image"));
+      };
+      img.src = url;
+    });
+  }
+
+  async function addFiles(files) {
+    for (const f of Array.from(files || [])) {
+      if (pendingImages.length >= 4) {
+        toast("You can attach up to 4 images at a time.");
+        break;
+      }
+      if (!f.type || !f.type.startsWith("image/")) continue;
+      try {
+        pendingImages.push(await downscaleImage(f));
+      } catch (_) {
+        toast("Couldn't read that image.", "bad");
+      }
+    }
+    renderImgPreviews();
+    updateSendState();
+  }
+
+  function renderImgPreviews() {
+    if (!pendingImages.length) {
+      els.imgPreviews.classList.add("hidden");
+      els.imgPreviews.innerHTML = "";
+      return;
+    }
+    els.imgPreviews.classList.remove("hidden");
+    els.imgPreviews.innerHTML = pendingImages
+      .map(
+        (src, i) =>
+          '<div class="img-chip"><img src="' + src + '" alt="attached image">' +
+          '<button type="button" class="rm" data-rm="' + i + '" aria-label="Remove image"><i class="fa-solid fa-xmark"></i></button></div>'
+      )
+      .join("");
   }
 
   // ===== Model picker ("modes") =====
@@ -1110,7 +1214,9 @@
       handleOwnerCommand(text);
       return;
     }
-    if (!text || busy) return;
+    if (busy) return;
+    const imgs = pendingImages.slice();
+    if (!text && !imgs.length) return;
 
     if (!canChat()) {
       openModal("signin");
@@ -1123,19 +1229,24 @@
     }
 
     if (!current) {
-      current = { id: uid(), title: makeTitle(text), created: Date.now(), updated: Date.now(), messages: [] };
+      current = { id: uid(), title: makeTitle(text || "Image"), created: Date.now(), updated: Date.now(), messages: [] };
       chats.unshift(current);
     }
-    current.messages.push({ role: "user", content: text, time: Date.now() });
+    const msg = { role: "user", content: text, time: Date.now() };
+    if (imgs.length) msg.images = imgs;
+    current.messages.push(msg);
     current.updated = Date.now();
+    pendingImages = [];
+    renderImgPreviews();
     saveChats();
     renderChatList();
 
     els.welcome.classList.add("hidden");
     clearErrors();
-    els.messages.appendChild(userEl(text));
+    els.messages.appendChild(userEl(msg));
     els.input.value = "";
     autoGrow();
+    updateSendState();
     requestReply();
   }
 
@@ -1168,9 +1279,14 @@
     let errorKind = "retry";
     try {
       const history = chat.messages
-        .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
+        .filter(
+          (m) =>
+            (m.role === "user" || m.role === "assistant") &&
+            typeof m.content === "string" &&
+            (m.content.trim() || (m.images && m.images.length))
+        )
         .slice(-CONFIG.maxHistory)
-        .map((m) => ({ role: m.role, content: m.content }));
+        .map((m) => (m.images && m.images.length ? { role: m.role, content: m.content, images: m.images } : { role: m.role, content: m.content }));
 
       const res = await fetch(CONFIG.apiUrl, {
         method: "POST",
@@ -1323,6 +1439,29 @@
     if (name === "signout") signOut();
     if (name === "checkout") billingRequest("checkout", action.getAttribute("data-plan"), action);
     if (name === "portal") billingRequest("portal", null, action);
+  });
+
+  els.attachBtn.addEventListener("click", () => els.fileInput.click());
+  els.fileInput.addEventListener("change", (event) => {
+    addFiles(event.target.files);
+    event.target.value = "";
+  });
+  els.imgPreviews.addEventListener("click", (event) => {
+    const rm = event.target.closest("[data-rm]");
+    if (!rm) return;
+    pendingImages.splice(Number(rm.getAttribute("data-rm")), 1);
+    renderImgPreviews();
+    updateSendState();
+  });
+  els.input.addEventListener("paste", (event) => {
+    const items = event.clipboardData && event.clipboardData.items;
+    if (!items) return;
+    const files = [];
+    for (const it of items) if (it.kind === "file" && it.type.startsWith("image/")) files.push(it.getAsFile());
+    if (files.length) {
+      event.preventDefault();
+      addFiles(files);
+    }
   });
 
   els.modelBtn.addEventListener("click", (event) => {

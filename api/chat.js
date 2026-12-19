@@ -17,6 +17,8 @@ const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 const MAX_MESSAGES = 20; // keep only the last 20 user/assistant messages
 const MAX_CHARS_PER_MESSAGE = 16000; // stops one giant paste from breaking the request
 const TIMEOUT_MS = 55000;
+const MAX_IMAGES = 4; // images allowed on one message
+const MAX_IMAGE_CHARS = 8000000; // ~6 MB per image, after the browser shrinks it
 
 // Plans, from lowest to highest. A model (below) can require a minimum plan.
 const PLAN_RANK = { free: 0, basic: 1, pro: 2, ultra: 3 };
@@ -117,6 +119,7 @@ function settings() {
     .filter((p) => p === "google" || p === "github" || p === "apple");
   return {
     groqKey: env("GROQ_API_KEY"),
+    visionModel: env("MODEL_VISION") || "qwen/qwen3.6-27b",
     ownerCode: env("OWNER_CODE"),
     supabaseUrl: env("SUPABASE_URL").replace(/\/+$/, ""),
     supabasePublicKey: env("SUPABASE_PUBLISHABLE_KEY") || env("SUPABASE_ANON_KEY"),
@@ -348,6 +351,7 @@ export default async function handler(req, res) {
       supabaseUrl: accountsOn ? s.supabaseUrl : "",
       supabaseKey: accountsOn ? s.supabasePublicKey : "",
       providers: s.providers,
+      vision: Boolean(s.groqKey),
       models: models().map((m) => ({ id: m.id, name: m.name, tagline: m.tagline, minPlan: m.minPlan })),
       plans: {
         free: { name: "Free", limit: s.limits.free, price: "$0" },
@@ -403,19 +407,44 @@ export default async function handler(req, res) {
     });
   }
 
-  const history = body.messages
+  const valid = body.messages
     .filter(
       (m) =>
         m &&
         (m.role === "user" || m.role === "assistant") &&
-        typeof m.content === "string" &&
-        m.content.trim() !== ""
+        (typeof m.content === "string" || Array.isArray(m.images))
     )
-    .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_CHARS_PER_MESSAGE) }))
     .slice(-MAX_MESSAGES);
 
+  // Images only ride along on the newest user message (keeps token use sane).
+  let hasImage = false;
+  const lastIdx = valid.length - 1;
+  const history = valid
+    .map((m, idx) => {
+      const text = (typeof m.content === "string" ? m.content : "").slice(0, MAX_CHARS_PER_MESSAGE);
+      const imgs =
+        idx === lastIdx && m.role === "user" && Array.isArray(m.images)
+          ? m.images
+              .filter((u) => typeof u === "string" && u.startsWith("data:image/"))
+              .slice(0, MAX_IMAGES)
+              .map((u) => u.slice(0, MAX_IMAGE_CHARS))
+          : [];
+      if (imgs.length) {
+        hasImage = true;
+        return {
+          role: m.role,
+          content: [
+            { type: "text", text: text || "Please help me with this image." },
+            ...imgs.map((u) => ({ type: "image_url", image_url: { url: u } }))
+          ]
+        };
+      }
+      return { role: m.role, content: text };
+    })
+    .filter((m) => (Array.isArray(m.content) ? m.content.length : m.content.trim() !== ""));
+
   if (!history.some((m) => m.role === "user")) {
-    return sendJson(res, 400, { error: "Please send at least one user message." });
+    return sendJson(res, 400, { error: "Please send at least one message." });
   }
 
   if (!s.groqKey) {
@@ -425,6 +454,7 @@ export default async function handler(req, res) {
   }
 
   const model = findModel(typeof body.model === "string" ? body.model : "");
+  const groqModelId = hasImage ? s.visionModel : model.groq; // images need the vision model
 
   // Accounts + monthly prompt limits + model access (the owner skips all of this).
   let user = null;
@@ -444,7 +474,7 @@ export default async function handler(req, res) {
       return sendJson(res, 502, { error: "Couldn't check your account right now. Please try again." });
     }
 
-    if (PLAN_RANK[peek.plan] < PLAN_RANK[model.minPlan]) {
+    if (!hasImage && PLAN_RANK[peek.plan] < PLAN_RANK[model.minPlan]) {
       return sendJson(res, 403, {
         error: `${model.name} needs the ${PLAN_NAMES[model.minPlan]} plan. You're on ${PLAN_NAMES[peek.plan]}. Upgrade to use it, or switch to a faster mode.`,
         upgrade: true,
@@ -508,7 +538,7 @@ export default async function handler(req, res) {
         Authorization: `Bearer ${s.groqKey}`
       },
       body: JSON.stringify({
-        model: model.groq,
+        model: groqModelId,
         messages: [{ role: "system", content: buildSystemPrompt(isOwner) }, ...history],
         temperature: 0.6
       }),
@@ -546,7 +576,9 @@ export default async function handler(req, res) {
       status = 413;
       error = "This conversation is too long. Please start a new chat.";
     } else if (groqStatus === 404 || (groqStatus === 400 && /model/i.test(detail))) {
-      error = `The "${model.name}" mode points to an AI model that isn't available. Check the model settings in Vercel.`;
+      error = hasImage
+        ? "The image-reading model isn't available on your Groq plan right now. You can change MODEL_VISION in Vercel."
+        : `The "${model.name}" mode points to an AI model that isn't available. Check the model settings in Vercel.`;
     }
 
     return fail(status, { error, detail });
