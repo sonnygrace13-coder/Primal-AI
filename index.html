@@ -154,6 +154,67 @@
     .toast.bad { background: var(--danger); }
 
 
+
+    /* ===== Model picker ("modes") ===== */
+    .model-bar { max-width: 820px; margin: 0 auto 8px; display: flex; justify-content: flex-start; }
+    .model-btn {
+      display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+      border: 1px solid var(--border); background: var(--card); color: var(--text);
+      font-size: 0.82rem; font-weight: 600; box-shadow: var(--shadow); transition: border-color 0.15s, background 0.15s;
+    }
+    .model-btn:hover { border-color: var(--primary); background: var(--primary-soft); }
+    .model-btn .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--primary); }
+    .model-btn .chev { color: var(--muted); font-size: 0.72rem; }
+    .model-btn.hidden { display: none; }
+
+    .model-menu {
+      position: fixed; z-index: 70; width: 312px; max-width: calc(100vw - 24px);
+      background: var(--card); border: 1px solid var(--border); border-radius: 18px;
+      box-shadow: 0 18px 44px rgba(20, 24, 38, 0.22); padding: 14px;
+    }
+    .mode-card { display: flex; flex-direction: column; gap: 14px; }
+    .mode-row { display: flex; align-items: center; gap: 10px; }
+    .mode-icon {
+      width: 36px; height: 36px; border-radius: 11px; flex-shrink: 0; display: grid; place-items: center;
+      background: var(--primary-soft); color: var(--primary); font-size: 1rem;
+    }
+    .mode-center { flex: 1; min-width: 0; text-align: center; }
+    .mode-level { font-weight: 700; font-size: 1.02rem; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mode-sub { font-size: 0.8rem; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mode-sub .chev { font-size: 0.64rem; margin-left: 3px; }
+    .mode-sub .mode-lock { color: #a16207; font-weight: 600; }
+    .mode-reset {
+      width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center;
+      color: var(--muted); transition: background 0.15s, color 0.15s;
+    }
+    .mode-reset:hover { background: var(--primary-soft); color: var(--primary); }
+
+    .mode-track {
+      --pct: 1; --knobw: 24px;
+      position: relative; height: 28px; border-radius: 999px; background: #e7eaf1;
+      cursor: pointer; touch-action: none; outline: none;
+    }
+    .mode-track:focus-visible { box-shadow: 0 0 0 3px var(--primary-ring); }
+    .mode-fill {
+      position: absolute; top: 0; bottom: 0; left: 0; border-radius: 999px; overflow: hidden;
+      width: calc(12px + var(--pct) * (100% - var(--knobw)));
+      background: linear-gradient(90deg, #3559d1, #4169e1 55%, #6286f2);
+      transition: width 0.08s linear;
+    }
+    .mode-fill::after {
+      content: ""; position: absolute; inset: 0;
+      background-image:
+        radial-gradient(circle, rgba(255,255,255,0.95) 1px, transparent 1.6px),
+        radial-gradient(circle, rgba(255,255,255,0.55) 1px, transparent 1.6px);
+      background-size: 19px 19px, 31px 27px; background-position: 5px 5px, 15px 15px; opacity: 0.85;
+    }
+    .mode-knob {
+      position: absolute; top: 50%; width: var(--knobw); height: var(--knobw); border-radius: 50%;
+      left: calc(12px + var(--pct) * (100% - var(--knobw))); transform: translate(-50%, -50%);
+      background: #fff; box-shadow: 0 1px 4px rgba(20, 24, 38, 0.35); transition: left 0.08s linear;
+    }
+    .mode-track.locked .mode-fill { background: linear-gradient(90deg, #9aa3b8, #b4bccb); }
+
     /* ===== Accounts & plans ===== */
     .usage-pill {
       display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px;
@@ -205,7 +266,7 @@
       background: var(--card); border-radius: 20px; padding: 28px 24px 22px;
       box-shadow: 0 24px 60px rgba(20, 24, 38, 0.25);
     }
-    .modal.wide { max-width: 880px; }
+    .modal.wide { max-width: 960px; }
     .modal-close { position: absolute; top: 10px; right: 10px; }
     .modal-head { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 20px; }
     .modal-head h3 { font-size: 1.35rem; font-weight: 800; letter-spacing: -0.01em; }
@@ -223,7 +284,8 @@
     .auth-btn.apple:hover { background: #222; }
     .modal-note { margin-top: 16px; text-align: center; font-size: 0.75rem; color: var(--muted); }
 
-    .plans-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .plans-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 760px) { .plans-grid { grid-template-columns: repeat(2, 1fr); } }
     .plan-card {
       position: relative; display: flex; flex-direction: column; gap: 12px;
       border: 1px solid var(--border); border-radius: 16px; padding: 20px; background: #fff;
@@ -443,7 +505,7 @@
       .welcome { padding-top: 32px; }
       .welcome h2 { font-size: 1.6rem; }
       .suggestions { grid-template-columns: 1fr; gap: 10px; margin-top: 24px; }
-      .plans-grid { grid-template-columns: 1fr; }
+      .plans-grid { grid-template-columns: 1fr !important; }
       .modal { padding: 24px 16px 18px; }
       .usage-pill { height: 32px; padding: 0 10px; font-size: 0.75rem; }
       .messages { padding: 18px 12px 8px; gap: 18px; }
@@ -527,6 +589,11 @@
 
       <!-- Message box -->
       <footer class="composer-wrap">
+        <div class="model-bar">
+          <button class="model-btn hidden" id="modelBtn" type="button" aria-haspopup="true" aria-expanded="false">
+            <span class="dot"></span><span id="modelBtnName">Maple 4.8</span><i class="fa-solid fa-chevron-up chev"></i>
+          </button>
+        </div>
         <form class="composer" id="composer">
           <textarea id="input" rows="1" placeholder="Ask Primal AI about your code..." aria-label="Message Primal AI"></textarea>
           <button class="send-btn" id="sendBtn" type="submit" aria-label="Send message" disabled>
@@ -539,6 +606,7 @@
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="model-menu hidden" id="modelMenu" role="menu"></div>
 
   <!-- Sign-in window -->
   <div class="modal-backdrop hidden" id="signinModal" role="dialog" aria-modal="true" aria-labelledby="signinTitle">

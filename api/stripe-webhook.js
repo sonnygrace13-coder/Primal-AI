@@ -70,10 +70,14 @@ function updateProfiles(filter, row) {
 }
 
 function planFromPrice(priceId) {
-  if (priceId && priceId === env("STRIPE_PRICE_PRO")) return "pro";
-  if (priceId && priceId === env("STRIPE_PRICE_BASIC")) return "basic";
+  if (!priceId) return null;
+  if (priceId === env("STRIPE_PRICE_ULTRA")) return "ultra";
+  if (priceId === env("STRIPE_PRICE_PRO")) return "pro";
+  if (priceId === env("STRIPE_PRICE_BASIC")) return "basic";
   return null;
 }
+
+const PAID_PLANS = ["basic", "pro", "ultra"];
 
 export async function POST(request) {
   const secret = env("STRIPE_WEBHOOK_SECRET");
@@ -100,7 +104,7 @@ export async function POST(request) {
     if (event.type === "checkout.session.completed") {
       const userId = obj.client_reference_id || (obj.metadata && obj.metadata.user_id);
       const plan = obj.metadata && obj.metadata.plan;
-      if (obj.mode === "subscription" && obj.payment_status !== "unpaid" && userId && (plan === "basic" || plan === "pro")) {
+      if (obj.mode === "subscription" && obj.payment_status !== "unpaid" && userId && PAID_PLANS.includes(plan)) {
         await upsertProfile({
           id: userId,
           plan,
@@ -120,7 +124,7 @@ export async function POST(request) {
       const plan = planFromPrice(item && item.price && item.price.id) || (sub.metadata && sub.metadata.plan);
       const active = event.type !== "customer.subscription.deleted" && ACTIVE_STATUSES.includes(sub.status);
 
-      if (active && (plan === "basic" || plan === "pro")) {
+      if (active && PAID_PLANS.includes(plan)) {
         const row = { plan, stripe_customer_id: sub.customer || null, stripe_subscription_id: sub.id, updated_at: now };
         if (userId) await upsertProfile({ id: userId, ...row });
         else if (sub.customer) await updateProfiles("stripe_customer_id=eq." + enc(sub.customer), row);

@@ -97,6 +97,7 @@ Start in **test mode** (Stripe calls it a Sandbox) so you can try it with fake c
    - Name: `Primal AI Basic`. Price: **$10**, **Recurring**, **Monthly**. Click **Save**.
 3. Open the product and copy its **Price ID** (starts with `price_`). This is your **Basic price ID**.
 4. Do the same for `Primal AI Pro` at **$25 monthly**. Copy that **Price ID** too.
+5. Do the same for `Primal AI Ultra` at **$50 monthly** (change the price if you want). Copy that **Price ID** too.
 
 ### Copy your secret key
 1. Go to **Developers**, then **API keys**.
@@ -114,7 +115,7 @@ Start in **test mode** (Stripe calls it a Sandbox) so you can try it with fake c
 
 ### Let people change or cancel their plan
 1. Go to **Settings**, then **Billing**, then **Customer portal**.
-2. Turn on **Cancel subscriptions** and **Switch plans**, and add both products.
+2. Turn on **Cancel subscriptions** and **Switch plans**, and add all three products (Basic, Pro, Ultra).
 3. Click **Save**.
 
 ### When you're ready for real money
@@ -136,6 +137,7 @@ In Vercel, open your project, then **Settings**, then **Environment Variables**.
 | `STRIPE_SECRET_KEY` | Stripe secret key (`sk_test_...` or `sk_live_...`) |
 | `STRIPE_PRICE_BASIC` | Basic price ID (`price_...`) |
 | `STRIPE_PRICE_PRO` | Pro price ID (`price_...`) |
+| `STRIPE_PRICE_ULTRA` | Ultra price ID (`price_...`) |
 | `STRIPE_WEBHOOK_SECRET` | Webhook signing secret (`whsec_...`) |
 | `SIGNIN_PROVIDERS` | `google,github` for now (add `,apple` later) |
 
@@ -151,8 +153,16 @@ and `SUPABASE_SERVICE_ROLE_KEY` instead of the publishable and secret ones.
 | `FREE_PROMPTS` | `40` | Free prompts per month |
 | `BASIC_PROMPTS` | `500` | Basic prompts per month |
 | `PRO_PROMPTS` | `unlimited` | Pro prompts per month |
+| `ULTRA_PROMPTS` | `unlimited` | Ultra prompts per month |
 | `BASIC_PRICE_LABEL` | `$10` | Price shown on the plans window |
 | `PRO_PRICE_LABEL` | `$25` | Price shown on the plans window |
+| `ULTRA_PRICE_LABEL` | `$50` | Price shown on the plans window |
+| `MODEL_SPEEDY_NAME` | `Maple 4.8` | Name of the free "Speedy" mode |
+| `MODEL_PLUS_NAME` | `Maple 5.2` | Name of the Pro mode |
+| `MODEL_ULTRA_NAME` | `Maple 5.2 Ultra` | Name of the Ultra mode |
+| `MODEL_SPEEDY` | `openai/gpt-oss-20b` | AI model behind Speedy |
+| `MODEL_PLUS` | `openai/gpt-oss-120b` | AI model behind the Pro mode |
+| `MODEL_ULTRA` | `moonshotai/kimi-k2-instruct-0905` | AI model behind Ultra |
 
 If you change a price in Stripe, change the label here too.
 
@@ -160,11 +170,23 @@ If you change a price in Stripe, change the label here too.
 
 ---
 
+## Modes (Speedy / Ultra)
+
+Primal AI has a mode picker at the bottom-left of the chat, like Claude's model menu:
+
+- **Maple 4.8 (Speedy)** — fast, for everyone, even Free.
+- **Maple 5.2** — smarter, needs the **Pro** plan.
+- **Maple 5.2 Ultra** — the most powerful, needs the **Ultra** plan.
+
+A locked mode shows a padlock with the plan it needs. Clicking it opens the plans window. You (the owner) can use every mode for free with your owner code.
+
+**To rename a mode or swap its AI**, add the matching `MODEL_*` variable in Vercel (see the table above) and redeploy. No code change needed. To see which AI models your Groq account can use, open console.groq.com and check the Models page, or your key may need a paid Groq plan for the busier ones.
+
 ## Part 6: Try it
 
 1. Open your site and click **Sign in**. Sign in with GitHub or Google.
 2. Send a message. The top right should say **39 left**.
-3. Click it, choose **Get Pro**, and pay with Stripe's test card:
+3. Click it, choose **Get Pro** (or **Get Ultra**), and pay with Stripe's test card:
    - Card: `4242 4242 4242 4242`
    - Any future date, any 3 numbers for the CVC, any ZIP code
 4. You come back to your site, and after a few seconds it says **Pro**.

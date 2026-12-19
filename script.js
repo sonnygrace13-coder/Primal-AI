@@ -12,6 +12,7 @@
     currentKey: "primalai_current_v1",
     ownerKey: "primalai_owner_v1",
     draftKey: "primalai_draft_v1",
+    modelKey: "primalai_model_v1",
     maxChats: 50,
     maxHistory: 20
   };
@@ -43,8 +44,14 @@
     plansModal: $("#plansModal"),
     plansGrid: $("#plansGrid"),
     plansFoot: $("#plansFoot"),
-    ownerNote: $("#ownerNote")
+    ownerNote: $("#ownerNote"),
+    modelBtn: $("#modelBtn"),
+    modelBtnName: $("#modelBtnName"),
+    modelMenu: $("#modelMenu")
   };
+
+  const PLAN_RANK = { free: 0, basic: 1, pro: 2, ultra: 3 };
+  const PLAN_NAMES = { free: "Free", basic: "Basic", pro: "Pro", ultra: "Ultra" };
 
   // ===== State =====
   let chats = loadChats();
@@ -55,6 +62,8 @@
   let imageFailed = false;
   let ownerCode = "";      // saved owner code (checked by the server every time)
   let toastTimer = null;
+  let selectedModel = "";
+  try { selectedModel = localStorage.getItem(CONFIG.modelKey) || ""; } catch (_) { selectedModel = ""; }
   const account = {
     config: null,   // public settings from the server (GET /api/chat)
     client: null,   // Supabase sign-in client
@@ -617,6 +626,157 @@
     }
   }
 
+  // ===== Model picker ("modes") =====
+  function modelList() {
+    return (account.config && Array.isArray(account.config.models) && account.config.models) || [];
+  }
+
+  function currentPlanRank() {
+    if (ownerCode) return PLAN_RANK.ultra;
+    if (!accountsOn()) return PLAN_RANK.ultra;
+    const plan = account.usage ? account.usage.plan : "free";
+    return PLAN_RANK[plan] != null ? PLAN_RANK[plan] : 0;
+  }
+
+  function canUseModel(m) {
+    return currentPlanRank() >= (PLAN_RANK[m.minPlan] != null ? PLAN_RANK[m.minPlan] : 0);
+  }
+
+  function saveModel() {
+    try { localStorage.setItem(CONFIG.modelKey, selectedModel); } catch (_) { /* ignore */ }
+  }
+
+  function indexOfSelected(list) {
+    let i = list.findIndex((m) => m.id === selectedModel && canUseModel(m));
+    if (i >= 0) return i;
+    const allowed = list.map((m, k) => (canUseModel(m) ? k : -1)).filter((k) => k >= 0);
+    return allowed.length ? allowed[allowed.length - 1] : 0;
+  }
+
+  let cardEls = null;
+  let sliderDrag = null;
+
+  function renderModelPicker() {
+    const list = modelList();
+    if (!list.length) {
+      els.modelBtn.classList.add("hidden");
+      return;
+    }
+    const idx = indexOfSelected(list);
+    if (list[idx].id !== selectedModel) {
+      selectedModel = list[idx].id;
+      saveModel();
+    }
+    els.modelBtn.classList.remove("hidden");
+    els.modelBtnName.textContent = list[idx].name;
+    buildModeCard(list, idx);
+  }
+
+  function buildModeCard(list, idx) {
+    els.modelMenu.innerHTML =
+      '<div class="mode-card">' +
+      '<div class="mode-row">' +
+      '<span class="mode-icon"><i class="fa-solid fa-bolt"></i></span>' +
+      '<div class="mode-center"><div class="mode-level" id="mcLevel"></div>' +
+      '<div class="mode-sub" id="mcSub"></div></div>' +
+      '<button type="button" class="mode-reset" id="mcReset" title="Reset to the fast mode" aria-label="Reset"><i class="fa-solid fa-rotate-right"></i></button>' +
+      "</div>" +
+      '<div class="mode-track" id="mcTrack" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="' + (list.length - 1) + '">' +
+      '<div class="mode-fill"></div><div class="mode-knob"></div>' +
+      "</div></div>";
+    cardEls = { level: $("#mcLevel"), sub: $("#mcSub"), track: $("#mcTrack"), reset: $("#mcReset") };
+    updateCard(list, idx);
+    wireSlider(list);
+  }
+
+  function updateCard(list, idx) {
+    const m = list[idx];
+    const allowed = canUseModel(m);
+    const frac = list.length > 1 ? idx / (list.length - 1) : 1;
+    cardEls.level.textContent = m.name;
+    cardEls.sub.innerHTML =
+      (allowed
+        ? escapeHtml(m.tagline || "")
+        : '<span class="mode-lock"><i class="fa-solid fa-lock"></i> Needs ' + escapeHtml(PLAN_NAMES[m.minPlan] || m.minPlan) + "</span>") +
+      ' <i class="fa-solid fa-chevron-right chev"></i>';
+    cardEls.track.style.setProperty("--pct", frac);
+    cardEls.track.classList.toggle("locked", !allowed);
+    cardEls.track.setAttribute("aria-valuenow", String(idx));
+    cardEls.track.setAttribute("aria-valuetext", m.name);
+  }
+
+  function commitModel(list, idx) {
+    const m = list[idx];
+    if (!canUseModel(m)) {
+      closeModelMenu();
+      openModal("plans");
+      toast(m.name + " needs the " + (PLAN_NAMES[m.minPlan] || m.minPlan) + " plan.");
+      return;
+    }
+    selectedModel = m.id;
+    saveModel();
+    els.modelBtnName.textContent = m.name;
+    updateCard(list, idx);
+  }
+
+  function wireSlider(list) {
+    const track = cardEls.track;
+    const stops = list.length;
+    function idxFromX(clientX) {
+      const r = track.getBoundingClientRect();
+      const pct = r.width ? Math.min(1, Math.max(0, (clientX - r.left) / r.width)) : 0;
+      return Math.round(pct * (stops - 1));
+    }
+    function onMove(e) {
+      if (!sliderDrag) return;
+      const x = e.clientX != null ? e.clientX : e.touches && e.touches[0] ? e.touches[0].clientX : 0;
+      sliderDrag.idx = idxFromX(x);
+      updateCard(list, sliderDrag.idx);
+      e.preventDefault();
+    }
+    function onUp() {
+      if (!sliderDrag) return;
+      const idx = sliderDrag.idx;
+      sliderDrag = null;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      commitModel(list, idx);
+    }
+    track.addEventListener("pointerdown", (e) => {
+      sliderDrag = { idx: idxFromX(e.clientX) };
+      updateCard(list, sliderDrag.idx);
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      e.preventDefault();
+    });
+    track.addEventListener("keydown", (e) => {
+      const i = indexOfSelected(list);
+      if (e.key === "ArrowLeft") {
+        commitModel(list, Math.max(0, i - 1));
+        e.preventDefault();
+      } else if (e.key === "ArrowRight") {
+        commitModel(list, Math.min(stops - 1, i + 1));
+        e.preventDefault();
+      }
+    });
+    cardEls.reset.addEventListener("click", () => commitModel(list, 0));
+  }
+
+  function openModelMenu() {
+    renderModelPicker();
+    els.modelMenu.classList.remove("hidden");
+    const r = els.modelBtn.getBoundingClientRect();
+    const mh = els.modelMenu.offsetHeight;
+    els.modelMenu.style.left = Math.max(8, r.left) + "px";
+    els.modelMenu.style.top = Math.max(8, r.top - mh - 8) + "px";
+    els.modelBtn.setAttribute("aria-expanded", "true");
+  }
+
+  function closeModelMenu() {
+    els.modelMenu.classList.add("hidden");
+    els.modelBtn.setAttribute("aria-expanded", "false");
+  }
+
   // ===== Accounts & plans =====
   function accountsOn() {
     return Boolean(account.config && account.config.accounts && account.client);
@@ -833,6 +993,7 @@
         usageHtml + (ownerCode ? "" : button);
     }
 
+    renderModelPicker();
     if (!els.plansModal.classList.contains("hidden")) renderPlans();
   }
 
@@ -848,9 +1009,10 @@
     }
 
     const cards = [
-      { id: "free", features: [limitText(plans.free.limit) + " prompts a month", "Coding help and debugging", "Chats saved on your device"] },
-      { id: "basic", features: [limitText(plans.basic.limit) + " prompts a month", "Everything in Free", "Cancel anytime"] },
-      { id: "pro", badge: "Best value", features: [limitText(plans.pro.limit) + " prompts a month", "Everything in Basic", "Cancel anytime"] }
+      { id: "free", features: [limitText(plans.free.limit) + " prompts a month", "Speedy mode", "Chats saved on your device"] },
+      { id: "basic", features: [limitText(plans.basic.limit) + " prompts a month", "Speedy mode", "Cancel anytime"] },
+      { id: "pro", badge: "Popular", features: [limitText(plans.pro.limit) + " prompts a month", "Unlocks Maple 5.2 mode", "Cancel anytime"] },
+      { id: "ultra", badge: "Best AI", features: [limitText(plans.ultra.limit) + " prompts a month", "Unlocks every mode incl. Ultra", "Cancel anytime"] }
     ];
 
     els.plansGrid.innerHTML = cards
@@ -864,7 +1026,7 @@
           button = current && current !== "free"
             ? '<button type="button" class="btn-soft" data-action="portal">Manage or cancel</button>'
             : '<button type="button" class="btn-soft" data-open="signin">Start free</button>';
-        } else if (!billing) {
+        } else if (!plan.purchasable) {
           button = '<button type="button" class="btn-soft" disabled>Coming soon</button>';
         } else {
           const verb = current && current !== "free" ? "Switch to " : "Get ";
@@ -1013,7 +1175,11 @@
       const res = await fetch(CONFIG.apiUrl, {
         method: "POST",
         headers: await authHeaders(),
-        body: JSON.stringify(ownerCode ? { messages: history, ownerCode: ownerCode } : { messages: history })
+        body: JSON.stringify(
+          ownerCode
+            ? { messages: history, model: selectedModel, ownerCode: ownerCode }
+            : { messages: history, model: selectedModel }
+        )
       });
 
       let data = null;
@@ -1029,7 +1195,7 @@
         error.isChatError = true;
         error.status = res.ok ? 502 : res.status;
         if (data && data.needSignIn) error.kind = "signin";
-        if (data && data.limitReached) error.kind = "plans";
+        if (data && (data.limitReached || data.upgrade)) error.kind = "plans";
         throw error;
       }
 
@@ -1136,6 +1302,7 @@
 
   // ===== Events =====
   document.addEventListener("click", (event) => {
+    if (!event.target.closest("#modelMenu") && !event.target.closest("#modelBtn")) closeModelMenu();
     const opener = event.target.closest("[data-open]");
     if (opener) {
       openModal(opener.getAttribute("data-open"));
@@ -1158,6 +1325,14 @@
     if (name === "portal") billingRequest("portal", null, action);
   });
 
+  els.modelBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (els.modelMenu.classList.contains("hidden")) openModelMenu();
+    else closeModelMenu();
+  });
+  els.chat.addEventListener("scroll", closeModelMenu);
+  window.addEventListener("resize", closeModelMenu);
+
   els.usagePill.addEventListener("click", () => {
     openModal(accountsOn() && !signedIn() && !ownerCode ? "signin" : "plans");
   });
@@ -1171,6 +1346,7 @@
     if (event.key === "Escape") {
       closeSidebar();
       closeModals();
+      closeModelMenu();
     }
   });
 
