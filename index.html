@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Primal AI · Coding help by Benfei Tech</title>
-  <meta name="description" content="Primal AI by Benfei Tech helps students with coding and debugging." />
+  <title>Primal AI · Coding help by Primal VR</title>
+  <meta name="description" content="Primal AI by Primal VR helps students with coding and debugging." />
   <meta name="theme-color" content="#4169E1" />
   <link rel="icon" href="https://res.cloudinary.com/dqqyvozdw/image/upload/v1794829406/lxzzqilpwcoxhypl940a.jpg" />
 
@@ -134,6 +134,24 @@
     }
     .icon-btn:hover { background: var(--primary-soft); color: var(--primary); }
     .menu-btn, .close-sidebar { display: none; }
+
+    .owner-badge {
+      display: inline-flex; align-items: center; gap: 4px; margin-left: 8px;
+      padding: 1px 8px; border-radius: 999px;
+      background: #fff3d1; color: #a16207; font-size: 0.7rem; font-weight: 700;
+    }
+
+    /* Small pop-up message */
+    .toast {
+      position: fixed; left: 50%; top: 76px; z-index: 100;
+      transform: translate(-50%, -10px); opacity: 0; pointer-events: none;
+      max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 12px;
+      background: var(--text); color: #fff; font-size: 0.9rem; font-weight: 500; text-align: center;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18); transition: opacity 0.2s, transform 0.2s;
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .toast.good { background: #15803d; }
+    .toast.bad { background: var(--danger); }
 
     /* ===== Avatars (with letter fallback) ===== */
     .avatar {
@@ -355,7 +373,7 @@
       <button class="new-chat" id="newChatBtn" type="button"><i class="fa-solid fa-plus"></i> New chat</button>
       <div class="side-label">Recent chats</div>
       <ul class="chat-list" id="chatList"></ul>
-      <div class="sidebar-foot">Made by <strong>Benfei Tech</strong></div>
+      <div class="sidebar-foot">Made by <strong>Primal VR</strong></div>
     </aside>
     <div class="overlay" id="overlay"></div>
 
@@ -366,7 +384,7 @@
         <div class="avatar avatar-md" data-avatar="avatar-md"></div>
         <div class="top-title">
           <h1>Primal AI</h1>
-          <span class="status"><span class="dot"></span>Online</span>
+          <span class="status"><span class="dot"></span>Online<span class="owner-badge hidden" id="ownerBadge"><i class="fa-solid fa-crown"></i> Owner</span></span>
         </div>
         <button class="icon-btn" id="topNewChat" type="button" aria-label="New chat" title="New chat">
           <i class="fa-regular fa-pen-to-square"></i>
@@ -378,7 +396,7 @@
         <div class="welcome" id="welcome">
           <div class="avatar avatar-xl" data-avatar="avatar-xl"></div>
           <h2>Hi, I'm <span>Primal AI</span> 👋</h2>
-          <p>Your coding buddy from Benfei Tech. Paste your code or error message and I'll help you find the bug, fix it, and understand why.</p>
+          <p>Your coding buddy from Primal VR. Paste your code or error message and I'll help you find the bug, fix it, and understand why.</p>
           <div class="suggestions">
             <button class="suggestion" type="button" data-prompt="I'm getting this error in Python: &quot;IndexError: list index out of range&quot;. What does it mean and how do I fix it?">
               <span class="s-icon"><i class="fa-solid fa-bug"></i></span>
@@ -415,6 +433,8 @@
       </footer>
     </main>
   </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="script.js"></script>
 </body>

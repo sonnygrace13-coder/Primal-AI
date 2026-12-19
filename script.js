@@ -5,11 +5,12 @@
   // ===== Settings =====
   const CONFIG = {
     name: "Primal AI",
-    maker: "Benfei Tech",
+    maker: "Primal VR",
     image: "https://res.cloudinary.com/dqqyvozdw/image/upload/v1794829406/lxzzqilpwcoxhypl940a.jpg",
     apiUrl: "/api/chat",
     storageKey: "primalai_chats_v1",
     currentKey: "primalai_current_v1",
+    ownerKey: "primalai_owner_v1",
     maxChats: 50,
     maxHistory: 20
   };
@@ -29,7 +30,9 @@
     messages: $("#messages"),
     form: $("#composer"),
     input: $("#input"),
-    sendBtn: $("#sendBtn")
+    sendBtn: $("#sendBtn"),
+    ownerBadge: $("#ownerBadge"),
+    toast: $("#toast")
   };
 
   // ===== State =====
@@ -39,6 +42,9 @@
   let pendingChat = null;  // the chat that is waiting for a reply
   let typingEl = null;
   let imageFailed = false;
+  let ownerCode = "";      // saved owner code (checked by the server every time)
+  let toastTimer = null;
+  try { ownerCode = localStorage.getItem(CONFIG.ownerKey) || ""; } catch (_) { ownerCode = ""; }
 
   const isTouch = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
 
@@ -531,9 +537,67 @@
     renderMessages();
   }
 
+  // ===== Owner mode =====
+  function toast(text, kind) {
+    els.toast.textContent = text;
+    els.toast.className = "toast show" + (kind ? " " + kind : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => els.toast.classList.remove("show"), 3500);
+  }
+
+  function setOwner(code) {
+    ownerCode = code || "";
+    try {
+      if (ownerCode) localStorage.setItem(CONFIG.ownerKey, ownerCode);
+      else localStorage.removeItem(CONFIG.ownerKey);
+    } catch (_) { /* storage not available */ }
+    els.ownerBadge.classList.toggle("hidden", !ownerCode);
+  }
+
+  // "/owner YOUR_CODE" turns owner mode on, "/owner off" turns it off.
+  async function handleOwnerCommand(text) {
+    const code = text.replace(/^\/owner\b/i, "").trim();
+    els.input.value = "";
+    autoGrow();
+    updateSendState();
+
+    if (!code) {
+      toast("Type /owner and then your owner code.");
+      return;
+    }
+    if (/^(off|logout|exit)$/i.test(code)) {
+      setOwner("");
+      toast("Owner mode is off.");
+      return;
+    }
+
+    toast("Checking your code…");
+    try {
+      const res = await fetch(CONFIG.apiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ checkOwner: true, ownerCode: code })
+      });
+      let data = null;
+      try { data = await res.json(); } catch (_) { data = null; }
+      if (res.ok && data && data.owner) {
+        setOwner(code);
+        toast("👑 Owner mode is on.", "good");
+      } else {
+        toast((data && data.error) || "That owner code didn't work.", "bad");
+      }
+    } catch (_) {
+      toast("Couldn't check the code. Please try again.", "bad");
+    }
+  }
+
   // ===== Sending messages =====
   function send(rawText) {
     const text = String(rawText || "").trim();
+    if (/^\/owner\b/i.test(text)) {
+      handleOwnerCommand(text);
+      return;
+    }
     if (!text || busy) return;
 
     if (!current) {
@@ -588,7 +652,7 @@
       const res = await fetch(CONFIG.apiUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: history })
+        body: JSON.stringify(ownerCode ? { messages: history, ownerCode: ownerCode } : { messages: history })
       });
 
       let data = null;
@@ -599,6 +663,11 @@
         error.isChatError = true;
         error.status = res.ok ? 502 : res.status;
         throw error;
+      }
+
+      if (ownerCode && data.owner === false) {
+        setOwner("");
+        toast("Your owner code no longer works, so owner mode is off.", "bad");
       }
 
       const message = { role: "assistant", content: data.reply, time: Date.now(), feedback: null };
@@ -729,6 +798,7 @@
   // ===== Start =====
   function init() {
     fillStaticAvatars();
+    setOwner(ownerCode);
     let savedId = "";
     try { savedId = localStorage.getItem(CONFIG.currentKey) || ""; } catch (_) { savedId = ""; }
     current = chats.find((c) => c.id === savedId) || null;
