@@ -191,6 +191,15 @@ There's a paperclip button in the chat box. People can attach a screenshot (like
 - Images are sent for that one message and shown in the chat, but they are not saved in the browser history (they're large), so reopening an old chat shows a small "image" note instead.
 - This is image **reading**, not image **drawing**. Making the AI create pictures needs a separate paid image service.
 
+## Voice chat
+
+There's a microphone button in the chat box. Tapping it opens a call screen where you talk and Primal AI talks back.
+
+- It uses the browser's built-in speech, so there's **no extra cost and no setup**.
+- The language defaults to the visitor's device language, and there are pickers for language and voice.
+- It works best in **Chrome and Edge**. Firefox can't do voice input (typing still works, and replies can be read aloud). On iPhone, support varies by iOS version.
+- The available voices and languages come from each person's own device, so the list differs from phone to phone.
+
 ## Part 6: Try it
 
 1. Open your site and click **Sign in**. Sign in with GitHub or Google.

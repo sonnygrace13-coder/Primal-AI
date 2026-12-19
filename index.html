@@ -506,6 +506,46 @@
     .msg-images img { max-width: 190px; max-height: 190px; border-radius: 12px; border: 1px solid var(--border); display: block; }
     .msg-img-note { font-size: 0.8rem; color: var(--muted); font-style: italic; margin-bottom: 4px; }
 
+    /* ===== Voice call ===== */
+    .mic-btn {
+      width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0;
+      display: grid; place-items: center; color: var(--muted); font-size: 1.02rem;
+      transition: background 0.15s, color 0.15s;
+    }
+    .mic-btn:hover { background: var(--primary-soft); color: var(--primary); }
+    .call-overlay {
+      position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; padding: 20px;
+      background: rgba(20, 24, 38, 0.6); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    }
+    .call-box {
+      width: 100%; max-width: 380px; max-height: calc(100dvh - 40px); overflow-y: auto;
+      background: var(--card); border-radius: 24px; padding: 28px 24px;
+      box-shadow: 0 24px 60px rgba(20, 24, 38, 0.3);
+      display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center;
+    }
+    .call-avatar { display: inline-block; border-radius: 50%; }
+    .call-avatar.speaking { animation: callPulse 1s infinite; }
+    .call-avatar.listening { animation: callPulse 1.4s infinite; }
+    @keyframes callPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+    .call-title { font-weight: 800; font-size: 1.3rem; }
+    .call-status { color: var(--muted); font-size: 0.95rem; min-height: 1.2em; }
+    .call-transcript { font-size: 0.9rem; color: var(--text); min-height: 1.2em; max-height: 3.6em; overflow: hidden; }
+    .call-mic {
+      width: 76px; height: 76px; border-radius: 50%; background: var(--primary); color: #fff;
+      display: grid; place-items: center; font-size: 1.6rem; box-shadow: 0 8px 24px rgba(65, 105, 225, 0.4);
+      transition: background 0.15s, transform 0.1s;
+    }
+    .call-mic:hover { background: var(--primary-hover); }
+    .call-mic:active { transform: scale(0.95); }
+    .call-mic.on { background: var(--danger); box-shadow: 0 8px 24px rgba(214, 69, 69, 0.4); }
+    .call-mic:disabled { background: #c6d1f2; cursor: not-allowed; }
+    .call-settings { display: flex; gap: 10px; width: 100%; }
+    .call-settings label { flex: 1; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; color: var(--muted); text-align: left; display: flex; flex-direction: column; gap: 4px; }
+    .call-settings select { width: 100%; padding: 8px; border-radius: 9px; border: 1px solid var(--border); background: #fff; font: inherit; font-size: 0.85rem; color: var(--text); }
+    .call-note { font-size: 0.82rem; color: #a16207; background: #fff3d1; padding: 8px 12px; border-radius: 10px; }
+    .call-hangup { display: inline-flex; align-items: center; gap: 8px; padding: 10px 22px; border-radius: 999px; background: var(--danger); color: #fff; font-weight: 600; margin-top: 2px; }
+    .call-hangup:hover { background: #c23b3b; }
+
     /* ===== Phones & tablets ===== */
     @media (max-width: 860px) {
       .sidebar {
@@ -621,6 +661,7 @@
         <form class="composer" id="composer">
           <button class="attach-btn" id="attachBtn" type="button" aria-label="Add image" title="Add image"><i class="fa-solid fa-paperclip"></i></button>
           <input type="file" id="fileInput" accept="image/*" multiple hidden />
+          <button class="mic-btn" id="voiceBtn" type="button" aria-label="Voice chat" title="Talk to Primal AI"><i class="fa-solid fa-microphone"></i></button>
           <textarea id="input" rows="1" placeholder="Ask Primal AI about your code..." aria-label="Message Primal AI"></textarea>
           <button class="send-btn" id="sendBtn" type="submit" aria-label="Send message" disabled>
             <i class="fa-solid fa-arrow-up"></i>
@@ -633,6 +674,23 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <div class="model-menu hidden" id="modelMenu" role="menu"></div>
+
+  <!-- Voice call screen -->
+  <div class="call-overlay hidden" id="callOverlay" role="dialog" aria-modal="true" aria-label="Voice chat">
+    <div class="call-box">
+      <span class="call-avatar" id="callAvatar"><span data-avatar="avatar-xl"></span></span>
+      <div class="call-title">Primal AI</div>
+      <div class="call-status" id="callStatus">Tap the mic to talk</div>
+      <div class="call-transcript" id="callTranscript"></div>
+      <button class="call-mic" id="callMic" type="button" aria-label="Talk"><i class="fa-solid fa-microphone"></i></button>
+      <div class="call-note hidden" id="callNote"></div>
+      <div class="call-settings">
+        <label>Language <select id="callLang"></select></label>
+        <label>Voice <select id="callVoice"></select></label>
+      </div>
+      <button class="call-hangup" id="callHangup" type="button"><i class="fa-solid fa-phone-slash"></i> End call</button>
+    </div>
+  </div>
 
   <!-- Sign-in window -->
   <div class="modal-backdrop hidden" id="signinModal" role="dialog" aria-modal="true" aria-labelledby="signinTitle">

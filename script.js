@@ -50,7 +50,17 @@
     modelMenu: $("#modelMenu"),
     attachBtn: $("#attachBtn"),
     fileInput: $("#fileInput"),
-    imgPreviews: $("#imgPreviews")
+    imgPreviews: $("#imgPreviews"),
+    voiceBtn: $("#voiceBtn"),
+    callOverlay: $("#callOverlay"),
+    callAvatar: $("#callAvatar"),
+    callStatus: $("#callStatus"),
+    callTranscript: $("#callTranscript"),
+    callMic: $("#callMic"),
+    callNote: $("#callNote"),
+    callLang: $("#callLang"),
+    callVoice: $("#callVoice"),
+    callHangup: $("#callHangup")
   };
 
   const PLAN_RANK = { free: 0, basic: 1, pro: 2, ultra: 3 };
@@ -730,6 +740,177 @@
       .join("");
   }
 
+  // ===== Voice call =====
+  const VOICE_LANGS = [
+    { code: "en-US", name: "English (US)" }, { code: "en-GB", name: "English (UK)" },
+    { code: "es-ES", name: "Spanish (Spain)" }, { code: "es-MX", name: "Spanish (Mexico)" },
+    { code: "fr-FR", name: "French" }, { code: "de-DE", name: "German" }, { code: "it-IT", name: "Italian" },
+    { code: "pt-BR", name: "Portuguese (Brazil)" }, { code: "pt-PT", name: "Portuguese" }, { code: "nl-NL", name: "Dutch" },
+    { code: "ru-RU", name: "Russian" }, { code: "pl-PL", name: "Polish" }, { code: "tr-TR", name: "Turkish" },
+    { code: "sv-SE", name: "Swedish" }, { code: "hi-IN", name: "Hindi" }, { code: "ja-JP", name: "Japanese" },
+    { code: "ko-KR", name: "Korean" }, { code: "zh-CN", name: "Chinese (Mandarin)" }, { code: "ar-SA", name: "Arabic" },
+    { code: "id-ID", name: "Indonesian" }, { code: "vi-VN", name: "Vietnamese" }
+  ];
+  const voice = { on: false, listening: false, speaking: false, rec: null, lang: "", voiceName: "", voices: [] };
+  const sttSupported = Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+  const ttsSupported = "speechSynthesis" in window;
+
+  function pickDefaultLang() {
+    const nav = navigator.language || "en-US";
+    if (VOICE_LANGS.some((l) => l.code === nav)) return nav;
+    const pre = nav.split("-")[0];
+    const m = VOICE_LANGS.find((l) => l.code.split("-")[0] === pre);
+    return m ? m.code : "en-US";
+  }
+
+  function loadVoiceList() {
+    if (!ttsSupported) return;
+    voice.voices = window.speechSynthesis.getVoices() || [];
+    populateVoiceSelect();
+  }
+
+  function populateLangSelect() {
+    els.callLang.innerHTML = VOICE_LANGS.map(
+      (l) => '<option value="' + l.code + '">' + escapeHtml(l.name) + "</option>"
+    ).join("");
+    els.callLang.value = voice.lang;
+  }
+
+  function populateVoiceSelect() {
+    const pre = (voice.lang || "en").split("-")[0];
+    const matches = voice.voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith(pre));
+    const list = matches.length ? matches : voice.voices;
+    if (!list.length) {
+      els.callVoice.innerHTML = '<option value="">Default</option>';
+      voice.voiceName = "";
+      return;
+    }
+    els.callVoice.innerHTML = list
+      .map((v) => '<option value="' + escapeHtml(v.name) + '">' + escapeHtml(v.name) + (v.lang ? " (" + v.lang + ")" : "") + "</option>")
+      .join("");
+    if (!list.some((v) => v.name === voice.voiceName)) voice.voiceName = list[0].name;
+    els.callVoice.value = voice.voiceName;
+  }
+
+  function setCallStatus(t) { els.callStatus.textContent = t; }
+  function setCallMic(on) { els.callMic.classList.toggle("on", on); }
+  function setCallAvatar(state) {
+    els.callAvatar.classList.remove("speaking", "listening");
+    if (state) els.callAvatar.classList.add(state);
+  }
+
+  function startCall() {
+    if (!canChat()) { openModal("signin"); return; }
+    voice.lang = voice.lang || pickDefaultLang();
+    populateLangSelect();
+    loadVoiceList();
+    els.callOverlay.classList.remove("hidden");
+    voice.on = true;
+    els.callTranscript.textContent = "";
+    if (!sttSupported) {
+      els.callNote.textContent = "Voice input isn't supported in this browser — try Chrome or Edge. Replies can still be read aloud if you type.";
+      els.callNote.classList.remove("hidden");
+      els.callMic.disabled = true;
+      setCallStatus("Voice input not available here");
+      return;
+    }
+    els.callNote.classList.add("hidden");
+    els.callMic.disabled = false;
+    startListening();
+  }
+
+  function startListening() {
+    if (!sttSupported || !voice.on || voice.listening || voice.speaking) return;
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const rec = new SR();
+    voice.rec = rec;
+    rec.lang = voice.lang;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    rec.continuous = false;
+    let finalText = "";
+    rec.onresult = (e) => {
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) finalText += t;
+        else interim += t;
+      }
+      els.callTranscript.textContent = finalText || interim;
+    };
+    rec.onerror = () => {};
+    rec.onend = () => {
+      voice.listening = false;
+      setCallMic(false);
+      setCallAvatar("");
+      const said = finalText.trim();
+      if (said && voice.on) {
+        setCallStatus("Thinking\u2026");
+        sendVoice(said);
+      } else if (voice.on) {
+        setCallStatus("Tap the mic to talk");
+      }
+    };
+    try {
+      rec.start();
+      voice.listening = true;
+      setCallMic(true);
+      setCallAvatar("listening");
+      setCallStatus("Listening\u2026");
+      els.callTranscript.textContent = "";
+    } catch (_) {
+      voice.listening = false;
+    }
+  }
+
+  function stopListening() {
+    if (voice.rec) {
+      try { voice.rec.stop(); } catch (_) { /* ignore */ }
+    }
+  }
+
+  function sendVoice(text) {
+    if (outOfPrompts()) {
+      hangUp();
+      openModal("plans");
+      toast("You've used all your prompts for this month.", "bad");
+      return;
+    }
+    send(text); // requestReply speaks the answer because voice.on is true
+  }
+
+  function speakReply(text) {
+    if (!voice.on) return;
+    if (!ttsSupported) { startListening(); return; }
+    const clean = String(text || "")
+      .replace(/```[\s\S]*?```/g, " (code shown on screen) ")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/[*#>_~`]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 700);
+    try { window.speechSynthesis.cancel(); } catch (_) { /* ignore */ }
+    const u = new SpeechSynthesisUtterance(clean || "Done.");
+    u.lang = voice.lang;
+    const v = voice.voices.find((x) => x.name === voice.voiceName);
+    if (v) u.voice = v;
+    u.onstart = () => { voice.speaking = true; setCallAvatar("speaking"); setCallStatus("Speaking\u2026"); };
+    u.onend = () => { voice.speaking = false; setCallAvatar(""); if (voice.on) startListening(); };
+    u.onerror = () => { voice.speaking = false; setCallAvatar(""); if (voice.on) startListening(); };
+    try { window.speechSynthesis.speak(u); } catch (_) { if (voice.on) startListening(); }
+  }
+
+  function hangUp() {
+    voice.on = false;
+    voice.listening = false;
+    voice.speaking = false;
+    stopListening();
+    if (ttsSupported) { try { window.speechSynthesis.cancel(); } catch (_) { /* ignore */ } }
+    setCallAvatar("");
+    setCallMic(false);
+    els.callOverlay.classList.add("hidden");
+  }
+
   // ===== Model picker ("modes") =====
   function modelList() {
     return (account.config && Array.isArray(account.config.models) && account.config.models) || [];
@@ -1332,6 +1513,7 @@
         els.messages.appendChild(el);
         scrollToReply(el);
       }
+      if (voice.on && current === chat) speakReply(message.content);
     } catch (err) {
       errorText = friendlyError(err);
       if (err && err.kind) errorKind = err.kind;
@@ -1340,6 +1522,7 @@
       pendingChat = null;
       removeTyping();
       if (errorText && current === chat) showError(errorText, errorKind);
+      if (voice.on && errorText) { setCallStatus("Sorry, let's try again"); startListening(); }
       updateSendState();
       if (errorKind === "signin") openModal("signin");
       if (errorKind === "plans") openModal("plans");
@@ -1441,6 +1624,24 @@
     if (name === "portal") billingRequest("portal", null, action);
   });
 
+  els.voiceBtn.addEventListener("click", startCall);
+  els.callHangup.addEventListener("click", hangUp);
+  els.callMic.addEventListener("click", () => {
+    if (voice.listening) stopListening();
+    else { if (ttsSupported) { try { window.speechSynthesis.cancel(); } catch (_) {} } voice.speaking = false; startListening(); }
+  });
+  els.callLang.addEventListener("change", () => {
+    voice.lang = els.callLang.value;
+    populateVoiceSelect();
+    if (voice.listening) { stopListening(); }
+  });
+  els.callVoice.addEventListener("change", () => { voice.voiceName = els.callVoice.value; });
+  if (ttsSupported && typeof window.speechSynthesis.addEventListener === "function") {
+    window.speechSynthesis.addEventListener("voiceschanged", loadVoiceList);
+  } else if (ttsSupported) {
+    window.speechSynthesis.onvoiceschanged = loadVoiceList;
+  }
+
   els.attachBtn.addEventListener("click", () => els.fileInput.click());
   els.fileInput.addEventListener("change", (event) => {
     addFiles(event.target.files);
@@ -1486,6 +1687,7 @@
       closeSidebar();
       closeModals();
       closeModelMenu();
+      if (!els.callOverlay.classList.contains("hidden")) hangUp();
     }
   });
 
@@ -1515,6 +1717,8 @@
   function init() {
     fillStaticAvatars();
     setOwner(ownerCode);
+    voice.lang = pickDefaultLang();
+    loadVoiceList();
     restoreDraft();
     loadAccounts().then(handleReturnFromCheckout);
     let savedId = "";
