@@ -120,6 +120,7 @@ function settings() {
   return {
     groqKey: env("GROQ_API_KEY"),
     visionModel: env("MODEL_VISION") || "qwen/qwen3.6-27b",
+    tavilyKey: env("TAVILY_API_KEY"),
     ownerCode: env("OWNER_CODE"),
     supabaseUrl: env("SUPABASE_URL").replace(/\/+$/, ""),
     supabasePublicKey: env("SUPABASE_PUBLISHABLE_KEY") || env("SUPABASE_ANON_KEY"),
@@ -156,6 +157,60 @@ function stripThinking(text) {
     .replace(/^[\s\S]*?<\/think>/i, "")
     .replace(/<think>[\s\S]*$/i, "")
     .trim();
+}
+
+// One call to Groq's chat endpoint, with its own timeout.
+async function callGroqOnce(key, payload, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(GROQ_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+    const rawText = await res.text();
+    let data = null;
+    try { data = JSON.parse(rawText); } catch { data = null; }
+    return { status: res.status, data, rawText };
+  } catch (err) {
+    return { networkError: true, timedOut: Boolean(err && err.name === "AbortError") };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Web search via Tavily (only used when TAVILY_API_KEY is set).
+async function tavilySearch(key, query, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch("https://api.tavily.com/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        api_key: key,
+        query: String(query || "").slice(0, 400),
+        max_results: 5,
+        include_answer: true,
+        search_depth: "basic"
+      }),
+      signal: controller.signal
+    });
+    if (!res.ok) return "Web search is unavailable right now.";
+    const d = await res.json();
+    const parts = [];
+    if (d.answer) parts.push("Quick answer: " + d.answer);
+    (Array.isArray(d.results) ? d.results : []).slice(0, 5).forEach((r, i) => {
+      parts.push((i + 1) + ". " + (r.title || "") + " (" + (r.url || "") + ")\n" + String(r.content || "").slice(0, 500));
+    });
+    return parts.join("\n\n").slice(0, 6000) || "No results found.";
+  } catch (_) {
+    return "The web search timed out.";
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Compares two codes without leaking timing information.
@@ -352,6 +407,7 @@ export default async function handler(req, res) {
       supabaseKey: accountsOn ? s.supabasePublicKey : "",
       providers: s.providers,
       vision: Boolean(s.groqKey),
+      webSearch: Boolean(s.groqKey && s.tavilyKey),
       models: models().map((m) => ({ id: m.id, name: m.name, tagline: m.tagline, minPlan: m.minPlan })),
       plans: {
         free: { name: "Free", limit: s.limits.free, price: "$0" },
@@ -523,70 +579,88 @@ export default async function handler(req, res) {
     return sendJson(res, status, { ...payload, usage: usage ? usagePayload(usage) : null });
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const webSearchOn = Boolean(s.tavilyKey) && !hasImage; // images use the vision model, no tools there
+  const tools = webSearchOn
+    ? [
+        {
+          type: "function",
+          function: {
+            name: "web_search",
+            description:
+              "Search the web for current, recent, real-time or factual information (news, prices, software versions, events, people, anything that may be newer than your training). Use it whenever the answer might be out of date or outside what you know.",
+            parameters: {
+              type: "object",
+              properties: { query: { type: "string", description: "What to search the web for" } },
+              required: ["query"]
+            }
+          }
+        }
+      ]
+    : null;
 
-  let groqStatus = 0;
-  let data = null;
-  let rawText = "";
+  const convo = [{ role: "system", content: buildSystemPrompt(isOwner) }, ...history];
+  let reply = "";
+  const MAX_ROUNDS = tools ? 3 : 1;
 
-  try {
-    const groqRes = await fetch(GROQ_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${s.groqKey}`
-      },
-      body: JSON.stringify({
-        model: groqModelId,
-        messages: [{ role: "system", content: buildSystemPrompt(isOwner) }, ...history],
-        temperature: 0.6
-      }),
-      signal: controller.signal
-    });
-    groqStatus = groqRes.status;
-    rawText = await groqRes.text();
-    try {
-      data = JSON.parse(rawText);
-    } catch {
-      data = null;
-    }
-  } catch (err) {
-    clearTimeout(timer);
-    const timedOut = err && err.name === "AbortError";
-    return fail(timedOut ? 504 : 502, {
-      error: timedOut
-        ? "Primal AI took too long to answer. Please try again."
-        : "Could not reach the AI service. Please try again in a moment."
-    });
-  }
-  clearTimeout(timer);
-
-  if (groqStatus < 200 || groqStatus >= 300) {
-    const detail = (data && data.error && data.error.message) || rawText.slice(0, 300) || "Unknown error";
-    let status = 502;
-    let error = "The AI service returned an error. Please try again.";
-
-    if (groqStatus === 401 || groqStatus === 403) {
-      error = "The server's GROQ_API_KEY was rejected. Check the key in your Vercel settings.";
-    } else if (groqStatus === 429) {
-      status = 429;
-      error = "Primal AI is getting a lot of questions right now. Please wait a few seconds and try again.";
-    } else if (groqStatus === 413) {
-      status = 413;
-      error = "This conversation is too long. Please start a new chat.";
-    } else if (groqStatus === 404 || (groqStatus === 400 && /model/i.test(detail))) {
-      error = hasImage
-        ? "The image-reading model isn't available on your Groq plan right now. You can change MODEL_VISION in Vercel."
-        : `The "${model.name}" mode points to an AI model that isn't available. Check the model settings in Vercel.`;
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    const allowTools = Boolean(tools) && round < MAX_ROUNDS - 1; // force a final answer on the last round
+    const payload = { model: groqModelId, messages: convo, temperature: 0.6 };
+    if (allowTools) {
+      payload.tools = tools;
+      payload.tool_choice = "auto";
     }
 
-    return fail(status, { error, detail });
-  }
+    const r = await callGroqOnce(s.groqKey, payload, 45000);
 
-  const choice = data && Array.isArray(data.choices) ? data.choices[0] : null;
-  const content = choice && choice.message && typeof choice.message.content === "string" ? choice.message.content : "";
-  const reply = stripThinking(content);
+    if (r.networkError) {
+      return fail(r.timedOut ? 504 : 502, {
+        error: r.timedOut
+          ? "Primal AI took too long to answer. Please try again."
+          : "Could not reach the AI service. Please try again in a moment."
+      });
+    }
+
+    if (r.status < 200 || r.status >= 300) {
+      const detail = (r.data && r.data.error && r.data.error.message) || (r.rawText || "").slice(0, 300) || "Unknown error";
+      let status = 502;
+      let error = "The AI service returned an error. Please try again.";
+      if (r.status === 401 || r.status === 403) {
+        error = "The server's GROQ_API_KEY was rejected. Check the key in your Vercel settings.";
+      } else if (r.status === 429) {
+        status = 429;
+        error = "Primal AI is getting a lot of questions right now. Please wait a few seconds and try again.";
+      } else if (r.status === 413) {
+        status = 413;
+        error = "This conversation is too long. Please start a new chat.";
+      } else if (r.status === 404 || (r.status === 400 && /model/i.test(detail))) {
+        error = hasImage
+          ? "The image-reading model isn't available on your Groq plan right now. You can change MODEL_VISION in Vercel."
+          : `The "${model.name}" mode points to an AI model that isn't available. Check the model settings in Vercel.`;
+      }
+      return fail(status, { error, detail });
+    }
+
+    const choice = r.data && Array.isArray(r.data.choices) ? r.data.choices[0] : null;
+    const msg = choice && choice.message ? choice.message : null;
+    const toolCalls = msg && Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+
+    if (allowTools && toolCalls.length) {
+      convo.push({ role: "assistant", content: msg.content || "", tool_calls: toolCalls });
+      for (const tc of toolCalls) {
+        let q = "";
+        try { q = (JSON.parse((tc.function && tc.function.arguments) || "{}") || {}).query || ""; } catch { q = ""; }
+        const result =
+          tc.function && tc.function.name === "web_search" && q
+            ? await tavilySearch(s.tavilyKey, q, 15000)
+            : "No search was performed.";
+        convo.push({ role: "tool", tool_call_id: tc.id, content: result });
+      }
+      continue; // ask the model again now that it has search results
+    }
+
+    reply = stripThinking(msg && typeof msg.content === "string" ? msg.content : "");
+    break;
+  }
 
   if (!reply) {
     return fail(502, { error: "Primal AI returned an empty answer. Please try again." });

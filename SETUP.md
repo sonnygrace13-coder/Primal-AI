@@ -164,6 +164,7 @@ and `SUPABASE_SERVICE_ROLE_KEY` instead of the publishable and secret ones.
 | `MODEL_PLUS` | `openai/gpt-oss-120b` | AI model behind the Pro mode |
 | `MODEL_ULTRA` | `moonshotai/kimi-k2-instruct-0905` | AI model behind Ultra |
 | `MODEL_VISION` | `qwen/qwen3.6-27b` | Model used to read uploaded images |
+| `TAVILY_API_KEY` | (none) | Turns on web search. Get a free key at tavily.com |
 
 If you change a price in Stripe, change the label here too.
 
@@ -199,6 +200,25 @@ There's a microphone button in the chat box. Tapping it opens a call screen wher
 - The language defaults to the visitor's device language, and there are pickers for language and voice.
 - It works best in **Chrome and Edge**. Firefox can't do voice input (typing still works, and replies can be read aloud). On iPhone, support varies by iOS version.
 - The available voices and languages come from each person's own device, so the list differs from phone to phone.
+
+## Settings, themes & dark mode
+
+There's a gear icon at the top. It opens Settings, where anyone can pick:
+
+- **Appearance:** Cream, Light, Dark, Aurora, Ocean, or Sunset (the last three have a soft glowing background).
+- **Accent color:** blue, purple, green, pink, orange, or teal.
+- **Text size** and **voice** options.
+
+No setup needed — it's built in, and each person's choice is saved on their device.
+
+## Web search (optional)
+
+By default Primal AI answers from what it knows. If you add a search key, it can look things up on the web (news, prices, latest versions) and use that in its answers.
+
+1. Go to **tavily.com**, make an account, and copy your API key (starts with `tvly-`). It has a free tier.
+2. In Vercel, add `TAVILY_API_KEY` with that key, and redeploy.
+
+That's it — Primal AI will search the web on its own when a question needs current info. Leave the key out and web search just stays off. (Note: searches use Tavily credits, and image reading doesn't use web search.)
 
 ## Part 6: Try it
 

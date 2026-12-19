@@ -38,6 +38,8 @@
 
       --danger: #d64545;
       --online: #22c55e;
+      --topbar-bg: rgba(250, 246, 238, 0.9);
+      --track-bg: #e7eaf1;
 
       --radius: 16px;
       --shadow: 0 1px 2px rgba(28, 34, 51, 0.05), 0 4px 14px rgba(28, 34, 51, 0.06);
@@ -46,6 +48,75 @@
       --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
     }
+
+    /* ===== Themes & backgrounds ===== */
+    #bgfx { position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: 0; transition: opacity 0.4s; }
+    body.fx #bgfx { opacity: 1; }
+
+    body.theme-light { --bg: #f5f7fb; --bg-2: #eceff7; --card: #ffffff; --border: #e4e8f2; --topbar-bg: rgba(245, 247, 251, 0.9); --track-bg: #e4e8f2; }
+
+    body.theme-dark, body.theme-aurora, body.theme-ocean, body.theme-sunset {
+      --bg: #0f1320; --bg-2: #141a2b; --card: #1a2133; --text: #e7eaf3; --muted: #9aa3bd;
+      --border: #2a3350; --user-bubble: #24314f; --primary-soft: rgba(90, 130, 246, 0.2);
+      --inline-code-bg: #22304f; --topbar-bg: rgba(15, 19, 32, 0.88); --track-bg: #2a3350;
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 14px rgba(0, 0, 0, 0.35);
+    }
+    body.theme-ocean { --bg: #0a1626; --bg-2: #0e1b30; --card: #132339; --border: #20405f; --user-bubble: #15335a; --topbar-bg: rgba(10, 22, 38, 0.88); --track-bg: #20405f; }
+    body.theme-sunset { --bg: #1a1020; --bg-2: #221426; --card: #2a1a2e; --border: #45293f; --user-bubble: #3a2142; --topbar-bg: rgba(26, 16, 32, 0.88); --track-bg: #45293f; }
+
+    body.theme-aurora #bgfx {
+      background:
+        radial-gradient(40% 50% at 20% 25%, rgba(139, 92, 246, 0.38), transparent 70%),
+        radial-gradient(45% 55% at 80% 30%, rgba(59, 130, 246, 0.32), transparent 70%),
+        radial-gradient(50% 50% at 50% 88%, rgba(45, 212, 191, 0.24), transparent 70%);
+      animation: auroraDrift 22s ease-in-out infinite alternate;
+    }
+    body.theme-ocean #bgfx {
+      background:
+        radial-gradient(45% 55% at 25% 20%, rgba(34, 211, 238, 0.3), transparent 70%),
+        radial-gradient(50% 55% at 80% 40%, rgba(59, 130, 246, 0.32), transparent 70%),
+        radial-gradient(55% 50% at 50% 90%, rgba(14, 165, 233, 0.24), transparent 70%);
+      animation: auroraDrift 24s ease-in-out infinite alternate;
+    }
+    body.theme-sunset #bgfx {
+      background:
+        radial-gradient(45% 55% at 20% 25%, rgba(244, 114, 182, 0.32), transparent 70%),
+        radial-gradient(50% 55% at 82% 30%, rgba(251, 146, 60, 0.3), transparent 70%),
+        radial-gradient(55% 50% at 55% 88%, rgba(168, 85, 247, 0.26), transparent 70%);
+      animation: auroraDrift 26s ease-in-out infinite alternate;
+    }
+    @keyframes auroraDrift { 0% { transform: translate3d(0, 0, 0) scale(1); } 100% { transform: translate3d(0, -4%, 0) scale(1.12); } }
+
+    /* Accent colors */
+    body.accent-purple { --primary: #7c3aed; --primary-hover: #6d28d9; --primary-dark: #5b21b6; --primary-ring: rgba(124, 58, 237, 0.25); --primary-soft: rgba(124, 58, 237, 0.15); --user-bubble: rgba(124, 58, 237, 0.16); }
+    body.accent-green  { --primary: #16a34a; --primary-hover: #15803d; --primary-dark: #166534; --primary-ring: rgba(22, 163, 74, 0.25); --primary-soft: rgba(22, 163, 74, 0.15); --user-bubble: rgba(22, 163, 74, 0.16); }
+    body.accent-pink   { --primary: #db2777; --primary-hover: #be185d; --primary-dark: #9d174d; --primary-ring: rgba(219, 39, 119, 0.25); --primary-soft: rgba(219, 39, 119, 0.15); --user-bubble: rgba(219, 39, 119, 0.16); }
+    body.accent-orange { --primary: #ea580c; --primary-hover: #c2410c; --primary-dark: #9a3412; --primary-ring: rgba(234, 88, 12, 0.25); --primary-soft: rgba(234, 88, 12, 0.15); --user-bubble: rgba(234, 88, 12, 0.16); }
+    body.accent-teal   { --primary: #0d9488; --primary-hover: #0f766e; --primary-dark: #115e59; --primary-ring: rgba(13, 148, 136, 0.25); --primary-soft: rgba(13, 148, 136, 0.15); --user-bubble: rgba(13, 148, 136, 0.16); }
+
+    body.text-sm { font-size: 14px; }
+    body.text-lg { font-size: 16.5px; }
+
+    /* ===== Settings panel ===== */
+    .set-section { margin-bottom: 18px; }
+    .set-section:last-child { margin-bottom: 0; }
+    .set-label { font-size: 0.73rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+    .theme-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .theme-opt { border: 2px solid var(--border); border-radius: 12px; overflow: hidden; cursor: pointer; background: var(--card); padding: 0; }
+    .theme-opt.active { border-color: var(--primary); }
+    .theme-swatch { height: 44px; }
+    .theme-opt span { display: block; padding: 6px 8px; font-size: 0.8rem; font-weight: 600; color: var(--text); }
+    .accent-row { display: flex; gap: 12px; flex-wrap: wrap; }
+    .accent-dot { width: 30px; height: 30px; border-radius: 50%; cursor: pointer; border: 2px solid transparent; }
+    .accent-dot.active { border-color: var(--card); box-shadow: 0 0 0 2px currentColor; }
+    .seg { display: flex; gap: 8px; }
+    .seg button { flex: 1; padding: 9px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); font-weight: 600; color: var(--text); }
+    .seg button.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .set-toggle { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; margin-bottom: 12px; cursor: pointer; color: var(--text); }
+    .set-toggle input { width: 16px; height: 16px; accent-color: var(--primary); }
+    .set-slider { display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; color: var(--text); }
+    .set-slider input { width: 100%; accent-color: var(--primary); }
+
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { height: 100%; }
@@ -119,7 +190,7 @@
       position: sticky; top: 0; z-index: 20;
       height: var(--topbar-h); flex-shrink: 0;
       display: flex; align-items: center; gap: 12px; padding: 0 18px;
-      background: rgba(250, 246, 238, 0.9);
+      background: var(--topbar-bg);
       backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--border);
     }
@@ -191,7 +262,7 @@
 
     .mode-track {
       --pct: 1; --knobw: 24px;
-      position: relative; height: 28px; border-radius: 999px; background: #e7eaf1;
+      position: relative; height: 28px; border-radius: 999px; background: var(--track-bg);
       cursor: pointer; touch-action: none; outline: none;
     }
     .mode-track:focus-visible { box-shadow: 0 0 0 3px var(--primary-ring); }
@@ -581,6 +652,7 @@
   </style>
 </head>
 <body>
+  <div id="bgfx"></div>
   <div class="app">
     <!-- Sidebar: new chat + recent chats -->
     <aside class="sidebar" id="sidebar" aria-label="Chats">
@@ -611,6 +683,7 @@
           <span class="status"><span class="dot"></span>Online<span class="owner-badge hidden" id="ownerBadge"><i class="fa-solid fa-crown"></i> Owner</span></span>
         </div>
         <button class="usage-pill hidden" id="usagePill" type="button"></button>
+        <button class="icon-btn" id="settingsBtn" type="button" aria-label="Settings" title="Settings"><i class="fa-solid fa-gear"></i></button>
         <button class="icon-btn" id="topNewChat" type="button" aria-label="New chat" title="New chat">
           <i class="fa-regular fa-pen-to-square"></i>
         </button>
@@ -674,6 +747,39 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <div class="model-menu hidden" id="modelMenu" role="menu"></div>
+
+  <!-- Settings -->
+  <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal">
+      <button class="icon-btn modal-close" type="button" data-close aria-label="Close"><i class="fa-solid fa-xmark"></i></button>
+      <div class="modal-head"><h3 id="settingsTitle">Settings</h3></div>
+      <div class="set-section">
+        <div class="set-label">Appearance</div>
+        <div class="theme-grid" id="themeGrid"></div>
+      </div>
+      <div class="set-section">
+        <div class="set-label">Accent color</div>
+        <div class="accent-row" id="accentRow"></div>
+      </div>
+      <div class="set-section">
+        <div class="set-label">Text size</div>
+        <div class="seg" id="textSizeSeg">
+          <button type="button" data-size="sm">Small</button>
+          <button type="button" data-size="md">Normal</button>
+          <button type="button" data-size="lg">Large</button>
+        </div>
+      </div>
+      <div class="set-section">
+        <div class="set-label">Voice</div>
+        <label class="set-toggle"><input type="checkbox" id="naturalVoice" /> Prefer natural-sounding voices</label>
+        <label class="set-slider">Speaking speed <input type="range" id="voiceRate" min="0.6" max="1.4" step="0.05" /></label>
+      </div>
+      <div class="set-section">
+        <div class="set-label">Data</div>
+        <button type="button" class="btn-soft" id="clearChats"><i class="fa-regular fa-trash-can"></i> Clear all chats on this device</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Voice call screen -->
   <div class="call-overlay hidden" id="callOverlay" role="dialog" aria-modal="true" aria-label="Voice chat">

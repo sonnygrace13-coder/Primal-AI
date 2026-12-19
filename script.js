@@ -13,6 +13,7 @@
     ownerKey: "primalai_owner_v1",
     draftKey: "primalai_draft_v1",
     modelKey: "primalai_model_v1",
+    settingsKey: "primalai_settings_v1",
     maxChats: 50,
     maxHistory: 20
   };
@@ -51,6 +52,14 @@
     attachBtn: $("#attachBtn"),
     fileInput: $("#fileInput"),
     imgPreviews: $("#imgPreviews"),
+    settingsBtn: $("#settingsBtn"),
+    settingsModal: $("#settingsModal"),
+    themeGrid: $("#themeGrid"),
+    accentRow: $("#accentRow"),
+    textSizeSeg: $("#textSizeSeg"),
+    naturalVoice: $("#naturalVoice"),
+    voiceRate: $("#voiceRate"),
+    clearChats: $("#clearChats"),
     voiceBtn: $("#voiceBtn"),
     callOverlay: $("#callOverlay"),
     callAvatar: $("#callAvatar"),
@@ -78,6 +87,7 @@
   let selectedModel = "";
   let pendingImages = []; // images attached but not sent yet (data URLs)
   const MAX_IMG_DIM = 1024;
+  const settings = loadSettings();
   try { selectedModel = localStorage.getItem(CONFIG.modelKey) || ""; } catch (_) { selectedModel = ""; }
   const account = {
     config: null,   // public settings from the server (GET /api/chat)
@@ -740,6 +750,71 @@
       .join("");
   }
 
+  // ===== Settings (themes, accent, text size, voice) =====
+  const THEMES = [
+    { id: "cream", name: "Cream", sw: "linear-gradient(135deg,#faf6ee,#f3ede1)" },
+    { id: "light", name: "Light", sw: "linear-gradient(135deg,#ffffff,#eef1f8)" },
+    { id: "dark", name: "Dark", sw: "linear-gradient(135deg,#1a2133,#0f1320)" },
+    { id: "aurora", name: "Aurora", sw: "linear-gradient(135deg,#7c3aed,#3b82f6 60%,#2dd4bf)" },
+    { id: "ocean", name: "Ocean", sw: "linear-gradient(135deg,#22d3ee,#2563eb)" },
+    { id: "sunset", name: "Sunset", sw: "linear-gradient(135deg,#fb923c,#db2777 70%,#a855f7)" }
+  ];
+  const ACCENTS = [
+    { id: "blue", c: "#4169e1" }, { id: "purple", c: "#7c3aed" }, { id: "green", c: "#16a34a" },
+    { id: "pink", c: "#db2777" }, { id: "orange", c: "#ea580c" }, { id: "teal", c: "#0d9488" }
+  ];
+  const FX_THEMES = ["aurora", "ocean", "sunset"];
+  const THEME_CLASSES = ["theme-light", "theme-dark", "theme-aurora", "theme-ocean", "theme-sunset", "fx"];
+  const ACCENT_CLASSES = ["accent-purple", "accent-green", "accent-pink", "accent-orange", "accent-teal"];
+
+  function loadSettings() {
+    const base = { theme: "cream", accent: "blue", textSize: "md", voiceRate: 1, naturalVoice: true };
+    try {
+      return Object.assign(base, JSON.parse(localStorage.getItem(CONFIG.settingsKey) || "{}"));
+    } catch (_) {
+      return base;
+    }
+  }
+
+  function saveSettings() {
+    try { localStorage.setItem(CONFIG.settingsKey, JSON.stringify(settings)); } catch (_) { /* ignore */ }
+  }
+
+  function applySettings() {
+    const b = document.body;
+    THEME_CLASSES.concat(ACCENT_CLASSES, ["text-sm", "text-lg"]).forEach((c) => b.classList.remove(c));
+    if (settings.theme && settings.theme !== "cream") b.classList.add("theme-" + settings.theme);
+    if (FX_THEMES.indexOf(settings.theme) >= 0) b.classList.add("fx");
+    if (settings.accent && settings.accent !== "blue") b.classList.add("accent-" + settings.accent);
+    if (settings.textSize === "sm") b.classList.add("text-sm");
+    if (settings.textSize === "lg") b.classList.add("text-lg");
+  }
+
+  function renderSettings() {
+    els.themeGrid.innerHTML = THEMES.map(
+      (t) =>
+        '<button type="button" class="theme-opt' + (settings.theme === t.id ? " active" : "") + '" data-theme="' + t.id + '">' +
+        '<span class="theme-swatch" style="background:' + t.sw + '"></span><span>' + escapeHtml(t.name) + "</span></button>"
+    ).join("");
+    els.accentRow.innerHTML = ACCENTS.map(
+      (a) =>
+        '<button type="button" class="accent-dot' + (settings.accent === a.id ? " active" : "") + '" data-accent="' + a.id +
+        '" style="background:' + a.c + ";color:" + a.c + '" aria-label="' + a.id + '"></button>'
+    ).join("");
+    els.textSizeSeg.querySelectorAll("[data-size]").forEach((btn) =>
+      btn.classList.toggle("active", btn.getAttribute("data-size") === settings.textSize)
+    );
+    els.naturalVoice.checked = Boolean(settings.naturalVoice);
+    els.voiceRate.value = settings.voiceRate;
+  }
+
+  function openSettings() {
+    renderSettings();
+    closeModals();
+    closeSidebar();
+    els.settingsModal.classList.remove("hidden");
+  }
+
   // ===== Voice call =====
   const VOICE_LANGS = [
     { code: "en-US", name: "English (US)" }, { code: "en-GB", name: "English (UK)" },
@@ -776,10 +851,20 @@
     els.callLang.value = voice.lang;
   }
 
+  function rankVoice(v) {
+    const n = (v.name || "").toLowerCase();
+    let score = 0;
+    if (/natural|neural|online/.test(n)) score += 6;
+    if (/google|premium|enhanced/.test(n)) score += 4;
+    if (/siri|samantha|aria|jenny|guy|libby|sonia/.test(n)) score += 2;
+    return score;
+  }
+
   function populateVoiceSelect() {
     const pre = (voice.lang || "en").split("-")[0];
     const matches = voice.voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith(pre));
-    const list = matches.length ? matches : voice.voices;
+    let list = (matches.length ? matches : voice.voices).slice();
+    if (settings.naturalVoice) list.sort((a, b) => rankVoice(b) - rankVoice(a));
     if (!list.length) {
       els.callVoice.innerHTML = '<option value="">Default</option>';
       voice.voiceName = "";
@@ -892,6 +977,7 @@
     try { window.speechSynthesis.cancel(); } catch (_) { /* ignore */ }
     const u = new SpeechSynthesisUtterance(clean || "Done.");
     u.lang = voice.lang;
+    u.rate = Number(settings.voiceRate) || 1;
     const v = voice.voices.find((x) => x.name === voice.voiceName);
     if (v) u.voice = v;
     u.onstart = () => { voice.speaking = true; setCallAvatar("speaking"); setCallStatus("Speaking\u2026"); };
@@ -1353,6 +1439,7 @@
   function closeModals() {
     els.signinModal.classList.add("hidden");
     els.plansModal.classList.add("hidden");
+    els.settingsModal.classList.add("hidden");
   }
 
   // Coming back from Stripe or a sign-in page
@@ -1624,6 +1711,27 @@
     if (name === "portal") billingRequest("portal", null, action);
   });
 
+  els.settingsBtn.addEventListener("click", openSettings);
+  els.settingsModal.addEventListener("click", (event) => {
+    const t = event.target.closest("[data-theme]");
+    if (t) { settings.theme = t.getAttribute("data-theme"); applySettings(); saveSettings(); renderSettings(); return; }
+    const a = event.target.closest("[data-accent]");
+    if (a) { settings.accent = a.getAttribute("data-accent"); applySettings(); saveSettings(); renderSettings(); return; }
+    const sz = event.target.closest("[data-size]");
+    if (sz) { settings.textSize = sz.getAttribute("data-size"); applySettings(); saveSettings(); renderSettings(); return; }
+  });
+  els.naturalVoice.addEventListener("change", () => { settings.naturalVoice = els.naturalVoice.checked; saveSettings(); loadVoiceList(); });
+  els.voiceRate.addEventListener("change", () => { settings.voiceRate = Number(els.voiceRate.value) || 1; saveSettings(); });
+  els.clearChats.addEventListener("click", () => {
+    if (!window.confirm("Delete ALL chats on this device? This can't be undone.")) return;
+    chats = [];
+    current = null;
+    saveChats();
+    renderChatList();
+    renderMessages();
+    closeModals();
+    toast("All chats cleared.");
+  });
   els.voiceBtn.addEventListener("click", startCall);
   els.callHangup.addEventListener("click", hangUp);
   els.callMic.addEventListener("click", () => {
@@ -1715,6 +1823,7 @@
 
   // ===== Start =====
   function init() {
+    applySettings();
     fillStaticAvatars();
     setOwner(ownerCode);
     voice.lang = pickDefaultLang();
