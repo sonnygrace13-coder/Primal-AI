@@ -1,0 +1,742 @@
+/* Primal AI — chat interface (vanilla JavaScript, no frameworks) */
+(function () {
+  "use strict";
+
+  // ===== Settings =====
+  const CONFIG = {
+    name: "Primal AI",
+    maker: "Benfei Tech",
+    image: "https://res.cloudinary.com/dqqyvozdw/image/upload/v1794829406/lxzzqilpwcoxhypl940a.jpg",
+    apiUrl: "/api/chat",
+    storageKey: "primalai_chats_v1",
+    currentKey: "primalai_current_v1",
+    maxChats: 50,
+    maxHistory: 20
+  };
+
+  // ===== Page elements =====
+  const $ = (selector) => document.querySelector(selector);
+  const els = {
+    sidebar: $("#sidebar"),
+    overlay: $("#overlay"),
+    menuBtn: $("#menuBtn"),
+    closeSidebar: $("#closeSidebar"),
+    newChatBtn: $("#newChatBtn"),
+    topNewChat: $("#topNewChat"),
+    chatList: $("#chatList"),
+    chat: $("#chat"),
+    welcome: $("#welcome"),
+    messages: $("#messages"),
+    form: $("#composer"),
+    input: $("#input"),
+    sendBtn: $("#sendBtn")
+  };
+
+  // ===== State =====
+  let chats = loadChats();
+  let current = null;      // the open chat (null = welcome screen)
+  let busy = false;        // waiting for a reply
+  let pendingChat = null;  // the chat that is waiting for a reply
+  let typingEl = null;
+  let imageFailed = false;
+
+  const isTouch = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+
+  // ===== Helpers =====
+  function escapeHtml(value) {
+    return String(value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  function formatTime(timestamp) {
+    return new Date(timestamp || Date.now()).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  }
+
+  function makeTitle(text) {
+    const clean = text.replace(/\s+/g, " ").trim();
+    return clean.length > 42 ? clean.slice(0, 42).trim() + "…" : clean || "New chat";
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (_) {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+      area.remove();
+      return ok;
+    }
+  }
+
+  // ===== Avatar (falls back to a colored letter circle) =====
+  function setFallback(wrap) {
+    wrap.classList.add("fallback");
+    wrap.textContent = CONFIG.name.charAt(0).toUpperCase();
+    wrap.setAttribute("role", "img");
+    wrap.setAttribute("aria-label", CONFIG.name);
+  }
+
+  function createAvatar(sizeClass) {
+    const wrap = document.createElement("div");
+    wrap.className = "avatar " + sizeClass;
+    if (imageFailed) {
+      setFallback(wrap);
+      return wrap;
+    }
+    const img = document.createElement("img");
+    img.alt = CONFIG.name;
+    img.decoding = "async";
+    img.addEventListener("error", () => {
+      imageFailed = true;
+      setFallback(wrap);
+    });
+    img.src = CONFIG.image;
+    wrap.appendChild(img);
+    return wrap;
+  }
+
+  function fillStaticAvatars() {
+    document.querySelectorAll("[data-avatar]").forEach((spot) => {
+      spot.replaceWith(createAvatar(spot.getAttribute("data-avatar")));
+    });
+  }
+
+  // ===== Saving chats (localStorage) =====
+  function loadChats() {
+    try {
+      const data = JSON.parse(localStorage.getItem(CONFIG.storageKey) || "[]");
+      return Array.isArray(data) ? data.filter((c) => c && c.id && Array.isArray(c.messages)) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveChats() {
+    chats.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+    if (chats.length > CONFIG.maxChats) chats.length = CONFIG.maxChats;
+    for (let tries = 0; tries < 10; tries++) {
+      try {
+        localStorage.setItem(CONFIG.storageKey, JSON.stringify(chats));
+        localStorage.setItem(CONFIG.currentKey, current ? current.id : "");
+        return;
+      } catch (_) {
+        // Storage full: drop the oldest chat and try again.
+        if (chats.length <= 1) return;
+        chats.pop();
+      }
+    }
+  }
+
+  // ===== Simple, safe Markdown =====
+  const LIST_RE = /^([ \t]*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+
+  function indentOf(line) {
+    return line.match(/^[ \t]*/)[0].replace(/\t/g, "    ").length;
+  }
+
+  function inline(text) {
+    const codes = [];
+    let s = String(text).replace(/`([^`]+)`/g, (_, code) => {
+      codes.push(code);
+      return "\uE000" + (codes.length - 1) + "\uE001";
+    });
+    s = escapeHtml(s);
+    s = s.replace(/\*\*(?=\S)([\s\S]+?)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/(^|[^*\w])\*(?=\S)([^*\n]+?)\*(?!\*)/g, "$1<em>$2</em>");
+    s = s.replace(/~~(?=\S)(.+?)~~/g, "<del>$1</del>");
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    s = s.replace(/(^|\s)(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
+    s = s.replace(/\uE000(\d+)\uE001/g, (_, n) => "<code>" + escapeHtml(codes[Number(n)]) + "</code>");
+    return s;
+  }
+
+  function codeBlock(code, lang) {
+    return (
+      '<div class="code-block"><div class="code-head"><span class="code-lang">' +
+      escapeHtml(lang || "code") +
+      '</span><button type="button" class="copy-code" aria-label="Copy code"><i class="fa-regular fa-copy"></i><span>Copy code</span></button></div>' +
+      "<pre><code>" + escapeHtml(code) + "</code></pre></div>"
+    );
+  }
+
+  function splitRow(row) {
+    let s = row.trim();
+    if (s.startsWith("|")) s = s.slice(1);
+    if (s.endsWith("|")) s = s.slice(0, -1);
+    return s.split("|").map((cell) => cell.trim());
+  }
+
+  function renderMarkdown(source) {
+    const lines = String(source || "").replace(/\r\n?/g, "\n").split("\n");
+    const out = [];
+    const stack = []; // open lists: { type, indent }
+    let para = [];
+
+    const flushPara = () => {
+      if (para.length) {
+        out.push("<p>" + para.map(inline).join("<br>") + "</p>");
+        para = [];
+      }
+    };
+    const closeLists = () => {
+      while (stack.length) out.push("</li></" + stack.pop().type + ">");
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      // Code fences ``` or ~~~
+      const fence = line.match(/^([ \t]*)(`{3,}|~{3,})\s*([^\s`]*)/);
+      if (fence && !line.slice(fence[0].length).includes(fence[2].slice(0, 3))) {
+        flushPara();
+        const fenceIndent = indentOf(fence[1]);
+        if (!(stack.length && fenceIndent > 0)) closeLists();
+        const marker = fence[2];
+        const closeRe = new RegExp("^\\s*" + (marker[0] === "`" ? "`" : "~") + "{" + marker.length + ",}\\s*$");
+        const stripRe = new RegExp("^ {0," + fenceIndent + "}");
+        const code = [];
+        i++;
+        while (i < lines.length && !closeRe.test(lines[i])) {
+          code.push(lines[i].replace(stripRe, ""));
+          i++;
+        }
+        out.push(codeBlock(code.join("\n"), fence[3].replace(/[^\w#+.-]/g, "")));
+        continue;
+      }
+
+      // Blank line
+      if (!trimmed) {
+        flushPara();
+        if (stack.length) {
+          let j = i + 1;
+          while (j < lines.length && !lines[j].trim()) j++;
+          const next = lines[j];
+          if (next === undefined || !(LIST_RE.test(next) || indentOf(next) > 0)) closeLists();
+        }
+        continue;
+      }
+
+      // Tables
+      if (
+        trimmed.includes("|") &&
+        i + 1 < lines.length &&
+        /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(lines[i + 1])
+      ) {
+        flushPara();
+        closeLists();
+        const head = splitRow(line);
+        const aligns = splitRow(lines[i + 1]).map((c) =>
+          c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : ""
+        );
+        const cellAttr = (k) => (aligns[k] ? ' style="text-align:' + aligns[k] + '"' : "");
+        let html = '<div class="table-wrap"><table><thead><tr>';
+        head.forEach((cell, k) => { html += "<th" + cellAttr(k) + ">" + inline(cell) + "</th>"; });
+        html += "</tr></thead><tbody>";
+        i += 2;
+        while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+          const cells = splitRow(lines[i]);
+          html += "<tr>";
+          head.forEach((_, k) => { html += "<td" + cellAttr(k) + ">" + inline(cells[k] || "") + "</td>"; });
+          html += "</tr>";
+          i++;
+        }
+        i--;
+        out.push(html + "</tbody></table></div>");
+        continue;
+      }
+
+      // Headings
+      const heading = line.match(/^ {0,3}(#{1,6})\s+(.+?)(?:\s+#+)?\s*$/);
+      if (heading) {
+        flushPara();
+        closeLists();
+        const level = heading[1].length;
+        out.push("<h" + level + ">" + inline(heading[2]) + "</h" + level + ">");
+        continue;
+      }
+
+      // Horizontal line
+      if (/^ {0,3}([-*_])( *\1){2,} *$/.test(line)) {
+        flushPara();
+        closeLists();
+        out.push("<hr>");
+        continue;
+      }
+
+      // Quotes
+      const quote = line.match(/^ {0,3}>\s?(.*)$/);
+      if (quote) {
+        flushPara();
+        closeLists();
+        const quoted = [quote[1]];
+        while (i + 1 < lines.length && /^ {0,3}>/.test(lines[i + 1])) {
+          i++;
+          quoted.push(lines[i].replace(/^ {0,3}>\s?/, ""));
+        }
+        out.push("<blockquote>" + quoted.map(inline).join("<br>") + "</blockquote>");
+        continue;
+      }
+
+      // Bullet and numbered lists (with nesting)
+      const item = line.match(LIST_RE);
+      if (item) {
+        flushPara();
+        const indent = indentOf(item[1]);
+        const ordered = /\d/.test(item[2]);
+        const type = ordered ? "ol" : "ul";
+        while (stack.length && stack[stack.length - 1].indent > indent) {
+          out.push("</li></" + stack.pop().type + ">");
+        }
+        const top = stack[stack.length - 1];
+        if (top && top.indent === indent && top.type === type) {
+          out.push("</li><li>");
+        } else {
+          if (top && top.indent === indent) out.push("</li></" + stack.pop().type + ">");
+          const startNum = ordered ? parseInt(item[2], 10) : 1;
+          out.push("<" + type + (ordered && startNum !== 1 ? ' start="' + startNum + '"' : "") + "><li>");
+          stack.push({ type: type, indent: indent });
+        }
+        out.push(inline(item[3]));
+        continue;
+      }
+
+      // Extra lines inside a list item
+      if (stack.length) {
+        out.push("<br>" + inline(trimmed));
+        continue;
+      }
+
+      // Normal text
+      para.push(trimmed);
+    }
+
+    flushPara();
+    closeLists();
+    return out.join("");
+  }
+
+  // ===== Building messages =====
+  function userEl(text) {
+    const row = document.createElement("div");
+    row.className = "msg user";
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.textContent = text;
+    row.appendChild(bubble);
+    return row;
+  }
+
+  function feedbackButton(kind, active) {
+    const label = kind === "up" ? "Good reply" : "Bad reply";
+    return (
+      '<button type="button" class="act ' + kind + (active ? " active" : "") + '" data-action="' + kind +
+      '" title="' + label + '" aria-label="' + label + '" aria-pressed="' + (active ? "true" : "false") + '">' +
+      '<i class="fa-' + (active ? "solid" : "regular") + " fa-thumbs-" + kind + '"></i></button>'
+    );
+  }
+
+  function aiEl(message, index) {
+    const row = document.createElement("div");
+    row.className = "msg ai";
+    row.dataset.index = String(index);
+
+    const body = document.createElement("div");
+    body.className = "ai-body";
+
+    const card = document.createElement("div");
+    card.className = "ai-card md";
+    card.innerHTML = renderMarkdown(message.content);
+
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    actions.innerHTML =
+      '<button type="button" class="act copy" data-action="copy" title="Copy reply" aria-label="Copy reply">' +
+      '<i class="fa-regular fa-copy"></i><span class="label"></span></button>' +
+      '<span class="time">' + escapeHtml(formatTime(message.time)) + "</span>" +
+      feedbackButton("up", message.feedback === "up") +
+      feedbackButton("down", message.feedback === "down");
+
+    body.append(card, actions);
+    row.append(createAvatar("avatar-msg"), body);
+    return row;
+  }
+
+  function showTyping() {
+    removeTyping();
+    const row = document.createElement("div");
+    row.className = "msg ai typing";
+    const body = document.createElement("div");
+    body.className = "ai-body";
+    body.innerHTML = '<div class="typing-card" aria-label="Primal AI is typing"><span></span><span></span><span></span></div>';
+    row.append(createAvatar("avatar-msg"), body);
+    els.messages.appendChild(row);
+    typingEl = row;
+    scrollToBottom(true);
+  }
+
+  function removeTyping() {
+    if (typingEl) typingEl.remove();
+    typingEl = null;
+  }
+
+  function showError(text) {
+    const row = document.createElement("div");
+    row.className = "msg ai error";
+    const body = document.createElement("div");
+    body.className = "ai-body";
+    const card = document.createElement("div");
+    card.className = "error-card";
+    card.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i>';
+    const wrap = document.createElement("div");
+    const p = document.createElement("p");
+    p.textContent = text;
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "retry-btn";
+    retry.innerHTML = '<i class="fa-solid fa-rotate-right"></i> Try again';
+    wrap.append(p, retry);
+    card.appendChild(wrap);
+    body.appendChild(card);
+    row.append(createAvatar("avatar-msg"), body);
+    els.messages.appendChild(row);
+    scrollToBottom(true);
+  }
+
+  function clearErrors() {
+    els.messages.querySelectorAll(".msg.error").forEach((node) => node.remove());
+  }
+
+  // ===== Scrolling =====
+  function scrollToBottom(smooth) {
+    els.chat.scrollTo({ top: els.chat.scrollHeight, behavior: smooth ? "smooth" : "auto" });
+  }
+
+  function scrollToReply(el) {
+    if (el.offsetHeight > els.chat.clientHeight * 0.7) {
+      els.chat.scrollTo({ top: Math.max(el.offsetTop - 16, 0), behavior: "smooth" });
+    } else {
+      scrollToBottom(true);
+    }
+  }
+
+  // ===== Rendering =====
+  function renderMessages() {
+    els.messages.innerHTML = "";
+    typingEl = null;
+    const list = current ? current.messages : [];
+    els.welcome.classList.toggle("hidden", list.length > 0);
+
+    list.forEach((message, index) => {
+      els.messages.appendChild(message.role === "user" ? userEl(message.content) : aiEl(message, index));
+    });
+
+    if (current && pendingChat === current) {
+      showTyping();
+    } else if (list.length && list[list.length - 1].role === "user") {
+      showError("This message didn't get a reply yet.");
+    }
+    scrollToBottom(false);
+  }
+
+  function renderChatList() {
+    els.chatList.innerHTML = "";
+    if (!chats.length) {
+      const empty = document.createElement("li");
+      empty.className = "empty-list";
+      empty.textContent = "No chats yet. Ask your first question!";
+      els.chatList.appendChild(empty);
+      return;
+    }
+    chats.forEach((chat) => {
+      const li = document.createElement("li");
+      li.className = "chat-item" + (current && current.id === chat.id ? " active" : "");
+
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "chat-open";
+      open.title = chat.title;
+      open.innerHTML = '<i class="fa-regular fa-message"></i>';
+      const title = document.createElement("span");
+      title.className = "chat-title";
+      title.textContent = chat.title;
+      open.appendChild(title);
+      open.addEventListener("click", () => openChat(chat.id));
+
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "delete-chat";
+      del.title = "Delete chat";
+      del.setAttribute("aria-label", "Delete chat: " + chat.title);
+      del.innerHTML = '<i class="fa-regular fa-trash-can"></i>';
+      del.addEventListener("click", (event) => {
+        event.stopPropagation();
+        deleteChat(chat.id);
+      });
+
+      li.append(open, del);
+      els.chatList.appendChild(li);
+    });
+  }
+
+  function updateSendState() {
+    els.sendBtn.disabled = busy || !els.input.value.trim();
+  }
+
+  function autoGrow() {
+    els.input.style.height = "auto";
+    els.input.style.height = Math.min(els.input.scrollHeight, 200) + "px";
+  }
+
+  // ===== Chats: open / new / delete =====
+  function openChat(id) {
+    current = chats.find((c) => c.id === id) || null;
+    saveChats();
+    renderChatList();
+    renderMessages();
+    closeSidebar();
+  }
+
+  function newChat() {
+    current = null;
+    saveChats();
+    renderChatList();
+    renderMessages();
+    closeSidebar();
+    if (!isTouch) els.input.focus();
+  }
+
+  function deleteChat(id) {
+    if (!window.confirm("Delete this chat? This can't be undone.")) return;
+    chats = chats.filter((c) => c.id !== id);
+    if (current && current.id === id) current = null;
+    saveChats();
+    renderChatList();
+    renderMessages();
+  }
+
+  // ===== Sending messages =====
+  function send(rawText) {
+    const text = String(rawText || "").trim();
+    if (!text || busy) return;
+
+    if (!current) {
+      current = { id: uid(), title: makeTitle(text), created: Date.now(), updated: Date.now(), messages: [] };
+      chats.unshift(current);
+    }
+    current.messages.push({ role: "user", content: text, time: Date.now() });
+    current.updated = Date.now();
+    saveChats();
+    renderChatList();
+
+    els.welcome.classList.add("hidden");
+    clearErrors();
+    els.messages.appendChild(userEl(text));
+    els.input.value = "";
+    autoGrow();
+    requestReply();
+  }
+
+  function friendlyError(err) {
+    if (err && err.isChatError) {
+      if (err.status === 404) {
+        return "I couldn't find the chat server (/api/chat). Primal AI needs to be deployed on Vercel for replies to work.";
+      }
+      if (err.message) return err.message;
+      if (err.status === 429) return "Primal AI is getting a lot of questions right now. Please wait a few seconds and try again.";
+      if (err.status >= 500) return "Something went wrong on the server. Please try again in a moment.";
+      return "Something went wrong. Please try again.";
+    }
+    if (location.protocol === "file:") {
+      return "Replies only work when the site runs on Vercel. Open your Vercel link instead of the file on your computer.";
+    }
+    if (navigator.onLine === false) return "You seem to be offline. Check your internet connection and try again.";
+    return "I couldn't connect to the server. Please check your connection and try again.";
+  }
+
+  async function requestReply() {
+    if (busy || !current) return;
+    const chat = current;
+    busy = true;
+    pendingChat = chat;
+    updateSendState();
+    showTyping();
+
+    let errorText = null;
+    try {
+      const history = chat.messages
+        .filter((m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
+        .slice(-CONFIG.maxHistory)
+        .map((m) => ({ role: m.role, content: m.content }));
+
+      const res = await fetch(CONFIG.apiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: history })
+      });
+
+      let data = null;
+      try { data = await res.json(); } catch (_) { data = null; }
+
+      if (!res.ok || !data || typeof data.reply !== "string" || !data.reply.trim()) {
+        const error = new Error((data && data.error) || "");
+        error.isChatError = true;
+        error.status = res.ok ? 502 : res.status;
+        throw error;
+      }
+
+      const message = { role: "assistant", content: data.reply, time: Date.now(), feedback: null };
+      chat.messages.push(message);
+      chat.updated = Date.now();
+      saveChats();
+      renderChatList();
+
+      if (current === chat) {
+        removeTyping();
+        const el = aiEl(message, chat.messages.length - 1);
+        els.messages.appendChild(el);
+        scrollToReply(el);
+      }
+    } catch (err) {
+      errorText = friendlyError(err);
+    } finally {
+      busy = false;
+      pendingChat = null;
+      removeTyping();
+      if (errorText && current === chat) showError(errorText);
+      updateSendState();
+    }
+  }
+
+  // ===== Clicks inside messages (copy, thumbs, retry, copy code) =====
+  function flash(button, iconHtml, labelEl, labelText, cls) {
+    const icon = button.querySelector("i");
+    const oldIcon = icon ? icon.className : "";
+    const oldLabel = labelEl ? labelEl.textContent : "";
+    if (icon) icon.className = iconHtml;
+    if (labelEl) labelEl.textContent = labelText;
+    button.classList.add(cls);
+    clearTimeout(button._flashTimer);
+    button._flashTimer = setTimeout(() => {
+      if (icon) icon.className = oldIcon;
+      if (labelEl) labelEl.textContent = oldLabel;
+      button.classList.remove(cls);
+    }, 1600);
+  }
+
+  els.messages.addEventListener("click", async (event) => {
+    const codeBtn = event.target.closest(".copy-code");
+    if (codeBtn) {
+      const code = codeBtn.closest(".code-block").querySelector("pre code").textContent;
+      const ok = await copyText(code);
+      flash(codeBtn, ok ? "fa-solid fa-check" : "fa-solid fa-xmark", codeBtn.querySelector("span"), ok ? "Copied!" : "Failed", "copied");
+      return;
+    }
+
+    const retry = event.target.closest(".retry-btn");
+    if (retry) {
+      if (busy) return;
+      retry.closest(".msg").remove();
+      requestReply();
+      return;
+    }
+
+    const act = event.target.closest(".act");
+    if (!act || !current) return;
+    const row = act.closest(".msg.ai");
+    const message = current.messages[Number(row.dataset.index)];
+    if (!message) return;
+
+    const action = act.dataset.action;
+    if (action === "copy") {
+      const ok = await copyText(message.content);
+      flash(act, ok ? "fa-solid fa-check" : "fa-solid fa-xmark", act.querySelector(".label"), ok ? "Copied" : "Failed", "copied");
+      return;
+    }
+
+    if (action === "up" || action === "down") {
+      message.feedback = message.feedback === action ? null : action;
+      saveChats();
+      ["up", "down"].forEach((kind) => {
+        const btn = row.querySelector('.act[data-action="' + kind + '"]');
+        const on = message.feedback === kind;
+        btn.classList.toggle("active", on);
+        btn.setAttribute("aria-pressed", on ? "true" : "false");
+        btn.querySelector("i").className = "fa-" + (on ? "solid" : "regular") + " fa-thumbs-" + kind;
+      });
+    }
+  });
+
+  // ===== Sidebar (slides in on phones) =====
+  function openSidebar() {
+    els.sidebar.classList.add("open");
+    els.overlay.classList.add("show");
+  }
+
+  function closeSidebar() {
+    els.sidebar.classList.remove("open");
+    els.overlay.classList.remove("show");
+  }
+
+  // ===== Events =====
+  els.menuBtn.addEventListener("click", openSidebar);
+  els.closeSidebar.addEventListener("click", closeSidebar);
+  els.overlay.addEventListener("click", closeSidebar);
+  els.newChatBtn.addEventListener("click", newChat);
+  els.topNewChat.addEventListener("click", newChat);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeSidebar();
+  });
+
+  document.querySelectorAll(".suggestion").forEach((card) => {
+    card.addEventListener("click", () => send(card.getAttribute("data-prompt")));
+  });
+
+  els.form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    send(els.input.value);
+  });
+
+  els.input.addEventListener("input", () => {
+    autoGrow();
+    updateSendState();
+  });
+
+  // Enter sends on desktop; Shift+Enter makes a new line. On phones, Enter is a new line.
+  els.input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !isTouch) {
+      event.preventDefault();
+      if (!els.sendBtn.disabled) send(els.input.value);
+    }
+  });
+
+  // ===== Start =====
+  function init() {
+    fillStaticAvatars();
+    let savedId = "";
+    try { savedId = localStorage.getItem(CONFIG.currentKey) || ""; } catch (_) { savedId = ""; }
+    current = chats.find((c) => c.id === savedId) || null;
+    renderChatList();
+    renderMessages();
+    updateSendState();
+    if (!isTouch) els.input.focus();
+  }
+
+  init();
+})();
